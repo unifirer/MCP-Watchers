@@ -77,29 +77,25 @@ the first one holds the lock.
 
 ## Autostart, and who owns :8787
 
-The launcher is started at Windows logon by an HKCU Run entry:
+The launcher is **not** autostarted. It starts only when you start it (see
+"Run" above). An HKCU Run entry used to launch it at logon through a repo
+`###1...autostart.cmd`; both were removed on request — it must not start
+unconditionally at every logon.
 
-```
-HKCU\Software\Microsoft\Windows\CurrentVersion\Run
-  MCP-Watchers-Launcher = J:\audio\MCP-Watchers\###1.watchers_for_memtrace_grepai_graphenium_graphify-rs_repowise.autostart.cmd
-```
+If you start it from your own launcher or script, `cd` into the repo root first:
+the launcher watches the current working directory (see below), and a logon
+trigger inherits an unpredictable one.
 
-That `.cmd` is repo code: it `cd /d "%~dp0"` into the repo root (the launcher
-watches the current working directory, see below) and then calls the normal
-`.bat`. A Run entry inherits an unpredictable working directory, so the `cd` is
-what makes a logon start watch *this* repository.
-
-**Why the launcher is autostarted rather than the proxy itself.** `:8787`
-(headroom proxy) has exactly ONE supervised starter: the launcher's
-backend supervisor, registered as
+**Why the proxy itself is not autostarted either.** `:8787` (headroom proxy) has
+exactly ONE supervised starter: the launcher's backend supervisor, registered as
 `Start-BackendSupervisor -Name 'headroom-proxy' -Port 8787`. Giving the proxy
 its own autostart entry would put two starters on one singleton — the shape
 that produced the memtrace flap and `mcpw-ymo`. The same rule already holds for
 the other launcher-owned ports: the `\MCPAgentMail8765`, `\ClaudeMCPServer8080`
 and `\GraphitiProxy8004` logon tasks are all **Disabled**.
 
-So: after a reboot the Run entry starts the launcher, and the launcher starts
-and heals `:8787`. Do not add a second `:8787` starter — disable or delete it.
+So: the launcher runs only when started, and while it runs it starts and heals
+`:8787`. Do not add a second `:8787` starter — disable or delete it.
 
 ## Workspace root
 
@@ -222,6 +218,12 @@ bare `python` has no pytest here:
 cd tests
 ..\.venv\Scripts\python.exe -m pytest -c pytest.ini test_launcher.py -q
 ```
+
+`tests\run_pytest.ps1` picks the interpreter for you (venv first, then
+machine-wide candidates) and applies the `-c` rule. Create the venv with
+`uv venv --python 3.14 .venv` and install
+`psutil pywin32 pytest filelock pyyaml` into it; verify it with
+`dev_tools\check_venv.py`. See `docs\guides\pytest-environment.md` section 8.
 
 `tests\pytest.ini` is intentionally minimal. It does not inherit the VAD audio
 suite configuration. Some tests skip when a service such as grepai is not

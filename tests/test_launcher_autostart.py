@@ -1,7 +1,12 @@
 # tests/test_launcher_autostart.py — bead mcpw-anb
 """
-:8787 (headroom proxy) must be LISTENING after a Windows restart with no
-manual step, and the mechanism that starts it must be recorded in this repo.
+:8787 (headroom proxy) has exactly ONE supervised starter, and that starter is
+the launcher — not a standalone entry.
+
+AUTOSTART DECISION (revised): the launcher must NOT autostart unconditionally.
+The HKCU Run entry `MCP-Watchers-Launcher` and the repo `###1...autostart.cmd`
+it pointed at were removed on request; the launcher starts only when started by
+hand. This file asserts that removal, so nobody silently reintroduces it.
 
 SINGLE-OWNER DECISION (option A) — do not re-litigate without new evidence:
 
@@ -9,8 +14,7 @@ SINGLE-OWNER DECISION (option A) — do not re-litigate without new evidence:
     registered at launcher line ~5573 as
         Start-BackendSupervisor -Name 'headroom-proxy' -Port 8787 \
             -Health 'http://127.0.0.1:8787/livez'
-    and it is the launcher -- not a second starter -- that is given the logon
-    trigger.
+    and it is the launcher -- not a second starter -- that owns the port.
 
 Why A and not B (a standalone :8787 autostart entry), measured on 2026-09-24:
 
@@ -26,22 +30,15 @@ Why A and not B (a standalone :8787 autostart entry), measured on 2026-09-24:
     mid-session heal (a proxy that dies at 15:00 stays dead).
   * Nothing else on this box autostarts the launcher: no HKCU/HKLM Run value,
     no Startup-folder shortcut, no scheduled task (the only \\MCPWatchers task
-    is ClaudeSpawnWatch, a process tracer).  So "the launcher is running" was
-    never a guarantee -- it was a manual double-click.
+    is ClaudeSpawnWatch, a process tracer). The launcher runs when started.
 
 The acceptance therefore splits in two, and this file asserts both halves:
 
   1. the launcher owns :8787 (source-level, so nobody deletes the supervisor);
-  2. the launcher itself is started at logon (machine-level, so :8787 comes
-     back after a reboot).
-
-The logon mechanism is a repo file -- an autostart .cmd beside the launcher --
-so it is versioned and reviewable, not a registry-only change. The .cmd must
-cd into the repo root: the launcher watches the CURRENT WORKING DIRECTORY
-(README "Workspace root"), and a Run entry inherits an unpredictable cwd.
+  2. the launcher is NOT autostarted (machine-level, so it never starts
+     unconditionally at logon) and no standalone :8787 starter is registered.
 """
 
-import os
 import pathlib
 import re
 import sys
@@ -50,12 +47,10 @@ import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 LAUNCHER = ROOT / "###1.watchers_for_memtrace_grepai_graphenium_graphify-rs_repowise.ps1"
-BAT = ROOT / "###1.watchers_for_memtrace_grepai_graphenium_graphify-rs_repowise.bat"
-# The logon entry point registered under HKCU\...\Run. Named after the launcher
-# so it sits next to the thing it starts and is found by anyone reading ###1.*.
+# Removed on request: the launcher must not autostart unconditionally.
 AUTOSTART_CMD = ROOT / "###1.watchers_for_memtrace_grepai_graphenium_graphify-rs_repowise.autostart.cmd"
 
-# Registered by the mcpw-anb fix. Changing the name means re-registering it.
+# Removed with the .cmd. A value of this name here would restore the autostart.
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 RUN_VALUE_NAME = "MCP-Watchers-Launcher"
 
@@ -102,52 +97,31 @@ def test_single_owner_invariant_names_headroom_proxy():
 
 
 # --------------------------------------------------------------------------
-# 2. the launcher itself is started at logon -- recorded AND registered
+# 2. the launcher is NOT autostarted -- the entry and its script are gone
 # --------------------------------------------------------------------------
 
-def test_autostart_decision_is_recorded_in_the_launcher():
-    """The launcher must name its own logon starter, so the mechanism survives
-    in the repo and not only in the registry."""
-    src = _read(LAUNCHER)
-    assert AUTOSTART_CMD.name in src, (
-        "the launcher does not mention %s -- a reader cannot tell what starts "
-        "the launcher after a reboot" % AUTOSTART_CMD.name
+def test_autostart_cmd_is_deleted():
+    """The repo-side half: the logon entry point no longer exists."""
+    assert not AUTOSTART_CMD.exists(), (
+        "%s is back -- the launcher must not autostart unconditionally"
+        % AUTOSTART_CMD.name
     )
-    assert "mcpw-anb" in src, "the launcher comment must cite the bead"
-
-
-def test_autostart_cmd_exists_and_sets_the_workspace_root():
-    """The logon entry point must pin the cwd: the launcher watches the current
-    working directory, and a Run entry inherits an unpredictable one."""
-    assert AUTOSTART_CMD.exists(), \
-        "missing logon entry point: %s" % AUTOSTART_CMD.name
-    body = _read(AUTOSTART_CMD)
-    assert re.search(r'(?i)\bcd\s+/d\s+"?%~dp0', body), \
-        "the autostart .cmd must cd /d into the repo root (launcher watches cwd)"
-    assert BAT.name in body, \
-        "the autostart .cmd must go through the existing .bat wrapper"
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="HKCU Run is Windows-only")
-def test_hkcu_run_entry_registered_for_the_launcher():
-    """Machine-level half of the acceptance: the logon trigger is actually
-    registered, and it points at the repo's autostart script."""
+def test_no_hkcu_run_entry_starting_the_launcher():
+    """Machine-side half: nothing starts the launcher at logon."""
     import winreg
 
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as key:
             value, _ = winreg.QueryValueEx(key, RUN_VALUE_NAME)
     except FileNotFoundError:
-        pytest.fail(
-            "HKCU\\%s has no %r value -- nothing starts the launcher at logon, "
-            "so :8787 stays down after a reboot" % (RUN_KEY, RUN_VALUE_NAME)
-        )
-    assert AUTOSTART_CMD.name.lower() in value.lower(), (
-        "HKCU Run %r points at %r, not at the repo autostart script"
-        % (RUN_VALUE_NAME, value)
+        return  # expected: the entry was removed
+    pytest.fail(
+        "HKCU\\%s still has %r = %r -- the launcher would autostart at logon"
+        % (RUN_KEY, RUN_VALUE_NAME, value)
     )
-    assert os.path.exists(value), \
-        "registered autostart script does not exist: %s" % value
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="HKCU Run is Windows-only")

@@ -69,6 +69,23 @@ $script:DeathJob = [IntPtr]::Zero
 $earlyJobHelpers = Join-Path $scriptDir 'Modules\watcher_job_helpers.ps1'
 if ($earlyJobHelpers -and (Test-Path -LiteralPath $earlyJobHelpers)) { . $earlyJobHelpers }
 
+# Assign a long-lived detached child to the shared kill-on-close job (vad-r0i).
+# Only grepai used the job, so ollama, litellm and the backend proxies survived
+# as orphans when the launcher was closed with [X] or killed - that path runs no
+# teardown, and the kernel is the only thing that can enforce the kill. Every
+# detached spawn below goes through here. Returns $false (launch continues) when
+# the helper module is missing or the job cannot be created.
+function Join-WatcherDeathJob {
+    param([int]$ProcessId = 0)
+    if ($ProcessId -le 0) { return $false }
+    if (-not (Get-Command New-WatcherParentDeathJob -ErrorAction SilentlyContinue)) { return $false }
+    if (-not (Get-Command Add-ProcessToWatcherDeathJob -ErrorAction SilentlyContinue)) { return $false }
+    if ($null -eq $script:DeathJob -or $script:DeathJob -eq [IntPtr]::Zero) {
+        $script:DeathJob = New-WatcherParentDeathJob
+    }
+    return (Add-ProcessToWatcherDeathJob -Job $script:DeathJob -ProcessId $ProcessId)
+}
+
 $watcherPatternsModule = Join-Path $scriptDir 'Modules\watcher_patterns.ps1'
 if (Test-Path -LiteralPath $watcherPatternsModule) { . $watcherPatternsModule }
 
@@ -1124,7 +1141,8 @@ $ollamaGateScript = {
                 # the launcher process so it sees $env:OLLAMA_HOST, and a Start-Job
                 # child inherits it. `serve` accepts no --host flag, so pass it
                 # only the subcommand.
-                Start-Process -FilePath $ollamaPath -ArgumentList "serve" -WindowStyle Hidden
+                Start-Process -FilePath $ollamaPath -ArgumentList "serve" -WindowStyle Hidden -PassThru |
+                    ForEach-Object { [void](Join-WatcherDeathJob -ProcessId $_.Id) }
 
                 # Wait up to 20 seconds for Ollama to become ready
                 $waitLimit = 20
@@ -2804,6 +2822,10 @@ function Start-WatcherDetached {
         $p = New-Object System.Diagnostics.Process
         $p.StartInfo = $psi
         $p.Start() | Out-Null
+        # Detached children die with THIS process only if the kernel holds them
+        # (kill-on-close job); a launcher killed without teardown leaves nothing
+        # else to reap them (vad-r0i).
+        [void](Join-WatcherDeathJob -ProcessId $p.Id)
         # Fire-and-forget raw-byte pumps (background .NET threads launched INSIDE
         # the C# helper, never from a PS scriptblock, so there's no runspace
         # issue). The watcher's pipe stays open for its whole life; the pump copies
@@ -4012,6 +4034,12 @@ $repowiseReindexScript = {
             # just proved reachable instead of letting it fall back to the
             # upstream default (localhost:11434).
             $env:OLLAMA_BASE_URL = $OllamaBase
+            # repowise's OllamaEmbedder model default is "embeddinggemma", which
+            # is NOT pulled on this box: every embed returned 404 and the cycle
+            # logged "Indexed 0 items (101 failed)". nomic-embed-text IS pulled
+            # and is also 768-dim, so the LanceDB shape is unchanged. An explicit
+            # OLLAMA_EMBEDDING_MODEL still wins.
+            if (-not $env:OLLAMA_EMBEDDING_MODEL) { $env:OLLAMA_EMBEDDING_MODEL = 'nomic-embed-text' }
             "[$stamp] repowise reindex --embedder ollama (ollama $OllamaBase)" | Out-File -LiteralPath $Log -Append -Encoding utf8
             $out = & $Exe reindex $Root --embedder ollama 2>&1 | Out-String
             $out | Out-File -LiteralPath $Log -Append -Encoding utf8
@@ -4868,6 +4896,7 @@ $claudeMcpJobScript = {
             -ArgumentList "`"$claudeMcpPath`"" `
             -WindowStyle Hidden `
             -RedirectStandardOutput $launchLog -RedirectStandardError $launchErr -PassThru
+        [void](Join-WatcherDeathJob -ProcessId $p.Id)
         # Readiness gate: wait until :8080 listens (up to ~20s).
         $deadline = (Get-Date).AddSeconds(20)
         $ready = $false
@@ -5016,6 +5045,7 @@ $graphitiEmbedJobScript = {
             -ArgumentList "`"$embedScript`"", "$backendPort" `
             -WindowStyle Hidden `
             -RedirectStandardOutput $launchLog -RedirectStandardError $launchErr -PassThru
+        [void](Join-WatcherDeathJob -ProcessId $p.Id)
         # Readiness gate: wait until :8003/health answers (up to ~25s; first
         # start loads all-MiniLM-L6-v2 into memory).
         $deadline = (Get-Date).AddSeconds(25)
@@ -5108,19 +5138,32 @@ try {
 # listener). An unidentified owner means SKIP, never guess. Two heal loops
 # re-daemonising one singleton is what killed memtrace (~85s flap); do not add a
 # second launcher for any of these ports.
-# mcpw-anb: this invariant is WHY the logon trigger went to the LAUNCHER and not
-# to :8787. Nothing used to start the launcher after a reboot (parent
-# explorer.exe, launched by hand), so nothing started :8787 either. A standalone
-# autostart entry for the proxy (option B) is forbidden: it is a second starter
-# for a port this launcher already supervises. So the LAUNCHER is autostarted:
-#   HKCU\Software\Microsoft\Windows\CurrentVersion\Run  MCP-Watchers-Launcher
-#   -> ###1.watchers_for_memtrace_grepai_graphenium_graphify-rs_repowise.autostart.cmd
-# which cd's into the repo root (this launcher watches the cwd, README "Workspace
-# root") and calls the .bat. Do not add a second :8787 starter - disable it.
+# mcpw-anb: this invariant is also WHY no port here gets its own logon starter -
+# a standalone entry for :8787 is a second starter for a port this launcher
+# already supervises. The former launcher autostart entry
+# (HKCU\...\Run MCP-Watchers-Launcher -> ###1...autostart.cmd) was REMOVED: the
+# launcher must not start unconditionally at logon. It is started by hand
+# (double-click the .bat); whoever starts it from elsewhere pins the cwd first,
+# because this launcher watches the CURRENT working directory (README "Workspace
+# root"). Do not add a second :8787 starter - disable it.
 $backendSupervisorScript = {
     param($BackendName, $Port, $HealthUrl, $SupervisorLog, $LockFile, $JobHelpersModule, $ScriptDir)
     $ErrorActionPreference = 'Continue'
     . $JobHelpersModule
+    # Kill-on-close job for this runspace's relaunched backends (vad-r0i). Same
+    # process as the launcher, so the handle dies with it and the kernel reaps
+    # the children - the teardown handler never runs on [X] close or TerminateProcess.
+    $script:BackendDeathJob = [IntPtr]::Zero
+    if (Get-Command New-WatcherParentDeathJob -ErrorAction SilentlyContinue) {
+        $script:BackendDeathJob = New-WatcherParentDeathJob
+    }
+    function Add-BackendToDeathJob {
+        param([int]$ProcessId = 0)
+        if ($ProcessId -le 0) { return $false }
+        if ($null -eq $script:BackendDeathJob -or $script:BackendDeathJob -eq [IntPtr]::Zero) { return $false }
+        if (-not (Get-Command Add-ProcessToWatcherDeathJob -ErrorAction SilentlyContinue)) { return $false }
+        return (Add-ProcessToWatcherDeathJob -Job $script:BackendDeathJob -ProcessId $ProcessId)
+    }
     function Write-BackendSupLog {
         param([string]$Msg)
         # mcpw-hzh: Out-File creates the FILE but never the parent directory, so
@@ -5180,6 +5223,7 @@ $backendSupervisorScript = {
             $p = Start-Process -FilePath "cmd.exe" -ArgumentList "/c", "`"$cmd`"" `
                 -WindowStyle Hidden -RedirectStandardOutput $log -RedirectStandardError "$log.err" -PassThru
             if ($p) {
+                [void](Add-BackendToDeathJob -ProcessId $p.Id)
                 Write-BackendSupLog "relaunched mail backend (PID $($p.Id)) log=$log"
                 return [int]$p.Id
             }
@@ -5208,6 +5252,7 @@ $backendSupervisorScript = {
             $p = Start-Process -FilePath $nodeExe -ArgumentList "`"$cli`"" `
                 -WindowStyle Hidden -RedirectStandardOutput $log -RedirectStandardError "$log.err" -PassThru
             if ($p) {
+                [void](Add-BackendToDeathJob -ProcessId $p.Id)
                 Write-BackendSupLog "relaunched claude-mcp backend (PID $($p.Id)) on :8080 log=$log"
                 return [int]$p.Id
             }
@@ -5237,6 +5282,7 @@ $backendSupervisorScript = {
             $p = Start-Process -FilePath $embedPy -ArgumentList "`"$embedScript`"", "8003" `
                 -WindowStyle Hidden -RedirectStandardOutput $log -RedirectStandardError "$log.err" -PassThru
             if ($p) {
+                [void](Add-BackendToDeathJob -ProcessId $p.Id)
                 Write-BackendSupLog "relaunched graphiti-embed backend (PID $($p.Id)) on :8003 log=$log"
                 return [int]$p.Id
             }
@@ -5256,6 +5302,7 @@ $backendSupervisorScript = {
             $p = Start-Process -FilePath $exe -ArgumentList "proxy", "start", "--port=4444" `
                 -WindowStyle Hidden -RedirectStandardOutput $log -RedirectStandardError "$log.err" -PassThru
             if ($p) {
+                [void](Add-BackendToDeathJob -ProcessId $p.Id)
                 Write-BackendSupLog "relaunched lean-ctx proxy (PID $($p.Id)) on :4444 log=$log"
                 return [int]$p.Id
             }
@@ -5278,6 +5325,7 @@ $backendSupervisorScript = {
             $p = Start-Process -FilePath $exe -ArgumentList "proxy" `
                 -WindowStyle Hidden -RedirectStandardOutput $log -RedirectStandardError "$log.err" -PassThru
             if ($p) {
+                [void](Add-BackendToDeathJob -ProcessId $p.Id)
                 Write-BackendSupLog "relaunched headroom proxy (PID $($p.Id)) on :8787 log=$log"
                 return [int]$p.Id
             }

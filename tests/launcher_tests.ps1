@@ -2015,5 +2015,29 @@ Assert ($bSupBlock -notmatch 'function Test-LauncherAlive') 'T25 no inline Test-
 Assert ($bSupBlock -notmatch 'function Limit-LogSize') 'T25 no inline Limit-LogSize duplicate' ('inline-duplicate')
 Assert ($bSupBlock -notmatch 'function Get-LitellmBackoffDelay') 'T25 no inline Get-LitellmBackoffDelay duplicate' ('inline-duplicate')
 
+Write-Host "=== T26: every long-lived detached child joins the kill-on-close job (vad-r0i class) ==="
+# T22 pinned this for grepai only. ollama, litellm and the backend proxies were
+# spawned WITHOUT the job and survived a launcher closed with [X] (measured
+# 2026-11-04: ollama/litellm/headroom still resident after the launcher exited).
+# A launcher killed that way runs no teardown, so the kernel job is the only
+# thing that can reap them - every detached spawn site must therefore assign.
+Assert ($src -match 'function Join-WatcherDeathJob') 'T26 launcher owns one death-job accessor' ('no-helper')
+$jdjStart = $src.IndexOf('function Join-WatcherDeathJob')
+$jdjBlock = $src.Substring($jdjStart, 1200)
+Assert ($jdjBlock -match [regex]::Escape('New-WatcherParentDeathJob')) 'T26 accessor creates the job lazily' ('no-create')
+Assert ($jdjBlock -match [regex]::Escape('Add-ProcessToWatcherDeathJob -Job $script:DeathJob')) 'T26 accessor assigns into the shared job' ('no-assign')
+$ollamaSpawn = [regex]::Match($src, 'Start-Process -FilePath \$ollamaPath[^\r\n]*')
+Assert ($ollamaSpawn.Success) 'T26 ollama spawn found' ('no-ollama-spawn')
+Assert ($ollamaSpawn.Value -match '\-PassThru') 'T26 ollama spawn is tracked' ('no-PassThru')
+Assert ($src -match '(?s)Start-Process -FilePath \$ollamaPath.*?Join-WatcherDeathJob') 'T26 ollama joins the death job' ('orphan-ollama')
+$swdBlock2 = $src.Substring($src.IndexOf('function Start-WatcherDetached'), $src.IndexOf('function Test-LlmProxyReady') - $src.IndexOf('function Start-WatcherDetached'))
+Assert ($swdBlock2 -match [regex]::Escape('Join-WatcherDeathJob -ProcessId $p.Id')) 'T26 Start-WatcherDetached children join the death job' ('orphan-detached')
+Assert ($src -match 'function Add-BackendToDeathJob') 'T26 backend supervisor has a death-job accessor' ('no-backend-helper')
+$bSupAll = $src.Substring($src.IndexOf('$backendSupervisorScript = {'))
+$backendSpawns = @([regex]::Matches($bSupAll, 'relaunched (mail|claude-mcp|graphiti-embed|lean-ctx|headroom)')).Count
+$backendAssigns = @([regex]::Matches($bSupAll, 'Add-BackendToDeathJob -ProcessId \$p\.Id')).Count
+Assert ($backendSpawns -ge 5) 'T26 all five backend relaunch sites found' ("count=$backendSpawns")
+Assert ($backendAssigns -eq $backendSpawns) 'T26 every backend relaunch joins the death job' ("assigns=$backendAssigns spawns=$backendSpawns")
+
 Write-Host ("=== T10 summary: PASS=" + $script:PASS + " FAIL=" + $script:FAIL + " ===")
 if ($script:FAIL -gt 0) { exit 1 }

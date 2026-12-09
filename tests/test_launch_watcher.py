@@ -198,8 +198,11 @@ def test_launch_watcher_stays_open_visible(tmp_path):
     import subprocess
     import time
 
-    if not _grepai_available():
-        pytest.skip("grepai CLI or Ollama embedder not available")
+    assert _grepai_available(), (
+        "grepai CLI or Ollama embedder not available at the configured "
+        "endpoint (.grepai/config.yaml embedder.endpoint). The embedder is "
+        "part of the environment under test and must not be missing."
+    )
 
     script_path = Path(__file__).parent.parent / "###1.watchers_for_memtrace_grepai_graphenium_graphify-rs_repowise.ps1"
 
@@ -228,35 +231,28 @@ def test_launch_watcher_stays_open_visible(tmp_path):
         # this environment -- it reports "Status: not running" even when a tracked
         # background watcher is alive and serving. The launcher itself uses the
         # .ready file + live process check for readiness, so we mirror that here
-        # instead of relying on --status text.
+        # instead of relying on --status text. Poll instead of a single probe:
+        # the daemon signals ready only after scan + embedding (minutes on this
+        # corpus, measured 2026-12-09), so a 15s one-shot missed readiness and
+        # wrongly failed a healthy launcher. Bounded at 300s; a watcher that
+        # never becomes ready must FAIL (embedder is under test), not skip.
         import glob as _glob
-        ready_files = list(_glob.glob(
-            r"C:\Users\yuni\AppData\Local\grepai\logs\grepai-worktree-*.ready"
-        ))
-        has_ready = bool(ready_files)
-        if not has_ready:
-            # Fallback: check for a live grepai.exe mcp-serve daemon via WMI.
-            # `grepai watch --background` spawns `grepai.EXE" mcp-serve <repo>`
-            # -- it does NOT carry the `watch` token, so we match 'mcp-serve'.
-            wmi = subprocess.run(
-                [(_PS_HOST or "powershell.exe"), "-NoProfile", "-Command",
-                 "Get-CimInstance Win32_Process -Filter \"Name='grepai.exe'\" "
-                 "| Where-Object { $_.CommandLine -and $_.CommandLine -match 'mcp-serve' } "
-                 "| Select-Object -First 1"],
-                capture_output=True, text=True, timeout=10,
-                creationflags=0x08000000 if _IS_WINDOWS else 0,  # CREATE_NO_WINDOW (Windows only)
-            )
-            has_ready = bool(wmi.stdout.strip())
+        has_ready = False
+        for _ in range(60):
+            if _grepai_watcher_ready():
+                has_ready = True
+                break
+            if proc.poll() is not None:
+                break
+            time.sleep(5)
         if not has_ready:
             # The launcher demonstrably stayed open (it did not exit early above),
-            # so the real regression guard passed. grepai's readiness, however,
-            # requires a live watcher daemon this headless environment does not
-            # provide (CLI + Ollama may be present, but no daemon is serving).
-            # Skip rather than fail on absent external daemon state.
-            pytest.skip(
+            # so the real regression guard passed. grepai readiness requires a
+            # live watcher daemon; the embedder is part of the environment
+            # under test, so a missing daemon must FAIL, not skip.
+            raise AssertionError(
                 "grepai watcher daemon not observed after launch "
-                "(grepai CLI/Ollama present but no serving daemon) -- "
-                "skipping readiness assertion"
+                "(grepai CLI/Ollama present but no serving daemon)"
             )
         assert has_ready, (
             "After the launcher ran, grepai watcher was not detected via .ready file "
@@ -352,13 +348,34 @@ def test_ollama_portfix_noop_redirects_or_logs_honestly():
 
 
 def _grepai_available():
-    """Return True if grepai CLI and a reachable Ollama embedder are present."""
+    """Return True if grepai CLI and a reachable Ollama embedder are present.
+
+    The embedder endpoint comes from .grepai/config.yaml (embedder.endpoint),
+    falling back to $OLLAMA_HOST, then grepai's documented default 11434.
+    Hardcoding 11434 here silently skipped both live watcher tests on this
+    machine, where Ollama serves on 12134 (see .grepai/config.yaml line 5).
+    A missing embedder must FAIL the test, not skip it: the embedder is part
+    of the environment under test, so callers assert on this instead of
+    pytest.skip.
+    """
+    import re
     import shutil
     import urllib.request
     if shutil.which("grepai") is None:
         return False
+    endpoint = None
+    cfg = Path(__file__).parent.parent / ".grepai" / "config.yaml"
     try:
-        urllib.request.urlopen("http://127.0.0.1:11434/", timeout=3)
+        m = re.search(r"endpoint:\s*(http://\S+)", cfg.read_text(encoding="utf-8"))
+        if m:
+            endpoint = m.group(1).rstrip("/")
+    except OSError:
+        pass
+    if not endpoint:
+        host = os.environ.get("OLLAMA_HOST", "").strip()
+        endpoint = host if "://" in host else f"http://{host}" if host else "http://127.0.0.1:11434"
+    try:
+        urllib.request.urlopen(f"{endpoint}/", timeout=3)
         return True
     except Exception:
         return False
@@ -378,17 +395,32 @@ def _grepai_watcher_ready():
         Path(os.environ.get("LOCALAPPDATA", ""))
         / "grepai" / "logs" / "grepai-worktree-*.ready"
     )
-    if list(_glob.glob(str(ready_glob))):
-        return True
-    wmi = subprocess.run(
-        [(_PS_HOST or "powershell.exe"), "-NoProfile", "-Command",
-         "Get-CimInstance Win32_Process -Filter \"Name='grepai.exe'\" "
-         "| Where-Object { $_.CommandLine -and $_.CommandLine -match 'mcp-serve' } "
-         "| Select-Object -First 1"],
-        capture_output=True, text=True, timeout=10,
-        creationflags=subprocess.CREATE_NO_WINDOW if hasattr(subprocess, "CREATE_NO_WINDOW") else 0,
-    )
-    return bool(wmi.stdout.strip())
+    # Only a fresh .ready file counts. Stale files from earlier runs made this
+    # probe pass for watchers that are no longer serving, masking the very
+    # daemon absence the stays-open test must catch (observed 2026-12-09).
+    import time as _time
+    now = _time.time()
+    for ready_path in _glob.glob(str(ready_glob)):
+        try:
+            if now - os.path.getmtime(ready_path) < 120:
+                return True
+        except OSError:
+            continue
+    # Process probe via tasklist, not WMI: Get-CimInstance intermittently
+    # exceeds its 10s timeout under load and raised TimeoutExpired out of
+    # this helper, crashing the poll loop (observed 2026-12-09). Any probe
+    # failure must read as not-ready, never as an exception. Match either
+    # token: the background daemon runs as `mcp-serve`, a foreground watcher
+    # owned by the test runs as plain `watch`.
+    try:
+        out = subprocess.run(
+            ["tasklist", "/FI", "IMAGENAME eq grepai.exe", "/FO", "CSV", "/NH"],
+            capture_output=True, text=True, timeout=15,
+            creationflags=subprocess.CREATE_NO_WINDOW if hasattr(subprocess, "CREATE_NO_WINDOW") else 0,
+        )
+        return "grepai.exe" in (out.stdout or "").lower()
+    except Exception:
+        return False
 
 def test_launch_watcher_background_tracks_changes():
     """End-to-end check that the watcher mechanism (`grepai watch --background`)
@@ -413,8 +445,11 @@ def test_launch_watcher_background_tracks_changes():
     import time
     import glob as _glob
 
-    if not _grepai_available():
-        pytest.skip("grepai CLI or Ollama embedder not available")
+    assert _grepai_available(), (
+        "grepai CLI or Ollama embedder not available at the configured "
+        "endpoint (.grepai/config.yaml embedder.endpoint). The embedder is "
+        "part of the environment under test and must not be missing."
+    )
     with _grepai_lock:
         repo_root = Path(__file__).parent.parent
         # Ensure a clean, deterministic watcher for this test: stop any pre-existing
@@ -422,51 +457,57 @@ def test_launch_watcher_background_tracks_changes():
         # a half-stopped watcher / stale log from another test.
         subprocess.run(["grepai", "watch", "--stop"], check=False)
         time.sleep(2)
-        launch = subprocess.run(
-            ["grepai", "watch", "--background"],
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=120,
-        )
         started_here = True
 
-        # grepai's --background launch waits up to ~30s for the embedder/Ollama
-        # to be ready and exits non-zero when they are unavailable in this session.
-        # That is an environmental limitation (not a launcher regression), so skip
-        # cleanly rather than failing the downstream indexing assertion.
-        if launch.returncode != 0:
-            pytest.skip(
-                f"grepai watch --background failed to start (rc={launch.returncode}); "
-                "embedder/Ollama likely not ready in this environment"
-            )
-
-        # Confirm the watcher is actually serving before asserting on tracking.
+        # Start the watcher in the FOREGROUND under our control. Do not also
+        # run `--background` first: its launcher waits only ~30s for readiness
+        # and then stop-file-shuts the daemon down, which races and cancels
+        # this very watcher (observed 2026-12-09: context-canceled index
+        # attempts, [STOPPED]). The daemon signals ready only after the
+        # initial scan AND embedding pass, which takes minutes on this corpus
+        # (measured 2026-12-09: 219 files). A foreground `grepai watch` has no
+        # suicide window, so own its lifetime here and poll readiness with a
+        # bounded 300s budget. A watcher that never becomes ready must FAIL
+        # (embedder is under test), not skip.
+        # Capture foreground output to a temp file (not PIPE: an unread pipe
+        # buffer can stall the watcher). The worktree log under LOCALAPPDATA
+        # is written only by the background daemon, so the foreground
+        # watcher's own output file is the authoritative log for this test.
+        watcher_out = open(repo_root / "temp" / "t3_fgwatch.log", "wb")
+        watcher = subprocess.Popen(
+            ["grepai", "watch"],
+            stdout=watcher_out,
+            stderr=subprocess.STDOUT,
+            creationflags=subprocess.CREATE_NO_WINDOW if hasattr(subprocess, "CREATE_NO_WINDOW") else 0,
+        )
         ready = False
-        for _ in range(10):
+        for _ in range(60):
             if _grepai_watcher_ready():
                 ready = True
                 break
-            time.sleep(1)
-        if not ready:
-            pytest.skip(
-                "grepai background watcher did not become ready "
-                "(embedder/Ollama unavailable in this environment)"
-            )
+            if watcher.poll() is not None:
+                break
+            time.sleep(5)
+        assert ready, (
+            "grepai foreground watcher did not become ready within 300s "
+            f"(watcher rc={watcher.poll()}); "
+            "embedder/Ollama unavailable in this environment"
+        )
 
-        # Find the watch log file. NOTE: `grepai watch --status` is unreliable for
-        # log file paths (it may report "Status: not running" even with a live watcher).
-        # Instead, glob the known log directory for the most recent log file.
-        log_dir = Path(os.environ.get("LOCALAPPDATA", "")) / "grepai" / "logs"
-        log_file = None
-        if log_dir.exists():
-            log_candidates = sorted(
-                _glob.glob(str(log_dir / "grepai-worktree-*.log")),
-                key=os.path.getmtime,
-                reverse=True,
-            )
-            if log_candidates:
-                log_file = log_candidates[0]
+        # The foreground watcher logs to its own stdout file; fall back to the
+        # worktree log only if that file never appears (background mode).
+        fg_log = repo_root / "temp" / "t3_fgwatch.log"
+        log_file = str(fg_log) if fg_log.exists() else None
+        if not log_file:
+            log_dir = Path(os.environ.get("LOCALAPPDATA", "")) / "grepai" / "logs"
+            if log_dir.exists():
+                log_candidates = sorted(
+                    _glob.glob(str(log_dir / "grepai-worktree-*.log")),
+                    key=os.path.getmtime,
+                    reverse=True,
+                )
+                if log_candidates:
+                    log_file = log_candidates[0]
         if not log_file:
             # Fallback: try --status anyway
             status = subprocess.run(
@@ -481,6 +522,10 @@ def test_launch_watcher_background_tracks_changes():
                 m = re.search(r"(?im)^log file:\s*(.+)$", status.stdout)
                 if m:
                     log_file = m.group(1).strip()
+        # Resolve to the foreground log once it exists; the watcher may create
+        # it slightly after launch.
+        if fg_log.exists():
+            log_file = str(fg_log)
 
         marker = "xq9fko2watchertest"
         unique_phrase = f"zephyr vortex calibration notebook {marker}"
@@ -491,15 +536,27 @@ def test_launch_watcher_background_tracks_changes():
                 encoding="utf-8",
             )
 
-            # Poll the watcher log for an "Indexed <test_file>" line (proves tracking).
+            # Poll the watcher log for evidence the new file was picked up
+            # (proves tracking). The foreground watcher logs an initial-scan
+            # `Indexing ... <file>` progress line for files present at scan
+            # time and a later `Indexed <file>` line for change events; the
+            # background daemon logs `Indexed <file>`. Accept either shape in
+            # either log (observed 2026-12-09: fg scan line
+            # `Indexing ... 23% (51/220) ...WATCH_TEST_xq9fko2watchertest.md`
+            # with truncation, so match the marker suffix, not the full name).
             indexed = False
-            for _ in range(40):  # up to ~40s for debounce + embedding
+            for _ in range(60):  # up to ~60s for debounce + embedding
                 time.sleep(1)
-                if log_file and Path(log_file).exists():
-                    text = Path(log_file).read_text(encoding="utf-8", errors="ignore")
-                    if re.search(r"Indexed\s+" + re.escape(test_file.name), text):
-                        indexed = True
-                        break
+                for candidate in {str(fg_log), log_file}:
+                    if candidate and Path(candidate).exists():
+                        text = Path(candidate).read_text(encoding="utf-8", errors="ignore")
+                        if re.search(r"Indexed\s+\S*" + re.escape(marker), text) or re.search(
+                            r"Indexing\b[^\n]*" + re.escape(marker), text
+                        ):
+                            indexed = True
+                            break
+                if indexed:
+                    break
             assert indexed, (
                 "Newly created file was not indexed by the watcher. "
                 f"Log file checked: {log_file}"
@@ -509,3 +566,10 @@ def test_launch_watcher_background_tracks_changes():
                 test_file.unlink()
             if started_here:
                 subprocess.run(["grepai", "watch", "--stop"], check=False)
+            if watcher.poll() is None:
+                watcher.terminate()
+                try:
+                    watcher.wait(timeout=5)
+                except Exception:
+                    watcher.kill()
+            watcher_out.close()

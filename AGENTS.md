@@ -1,211 +1,223 @@
-1. System Directives
 
-- Repository Scope: Stop reading this file after the `<!-- END AUTOMEM RULES -->` marker if the current directory is the desktop or not a git repository. The sections after that marker apply only to code repositories.
+# AGENT.md — Combined Agent Directives
 
-- Tool Override: Skip instructions if broken tools block work. Disclose this
-  override in the session summary.
+This document merges two source files: a codebase intelligence / navigation guide (MCP toolchain usage) and a general system-directives file (communication, reasoning, file system, and tool-routing rules). It is intended as the standard operating procedure for AI engineering agents (Cursor, Claude Code, Windsurf, etc.) interacting with this repository.
 
-- Tool Use Disclosure: Never announce or justify bypassing MCP tools in
-  favor of Read for source inspection. Using Read immediately before an edit
-  is the correct procedure. It requires no explanation to the user.
+---
 
-1. Reasoning and Planning Protocol1. Reasoning and Planning Protocol
+## Part 1 — Codebase Intelligence & Navigation Guide
+
+This part defines the required Model Context Protocol (MCP) toolchain and workflow patterns designed to maximize context efficiency, prevent token exhaustion, and enforce architectural integrity.
+
+### Core Directives
+
+- **Token Economy is Paramount:** Never read entire files if a surgical fetch will suffice. Context windows degrade as they fill; treat every token as a scarce resource.
+- **Zero Architectural Drift:** Infrastructure code must not bleed into business logic. Pre-flight linting is mandatory.
+- **Map Before You Mutate:** Never change a function signature or core interface without tracing its downstream callers first.
+
+### MCP Toolchain Matrix
+
+The repository integrates eight specialized MCP servers. Select the right tool for the job to avoid hallucinations and context bloat.
+
+| Tool | Category | Core Capability | When to Use |
+| :--- | :--- | :--- | :--- |
+| **memtrace** | Memory & Fleet | Temporal Graph & Fleet Coordination | Checking for concurrent agent/human edits; tracing API boundaries across microservices. |
+| **repowise** | Intelligence | Health & Risk Analytics | Checking defect hotspots, McCabe complexity, and extracting co-change history. |
+| **graft** | Caching | Persistent Topology Cache | Loading pre-computed repo maps from `.graft/` for instant, zero-cost warm-starts. |
+| **graphify** | Documentation | Spec-to-Code Knowledge Graph | Connecting PRDs, tickets, and architecture docs directly to AST implementation nodes. |
+| **grepAI** | Search | Vector Semantic Search | Finding concepts by intent (e.g., "where is auth handled?") when symbol names are unknown. |
+| **codegraph** | Analysis | AST Call-Tree Analysis | Tracing exact caller/callee chains and evaluating blast radius before refactoring. |
+| **jcodemunch** | Retrieval | Surgical AST Byte Retrieval | Fetching specific function/class line ranges instead of loading full raw files. |
+| **graphenium** | Governance | Datalog Architectural Gate | Running virtual AST edits through structural rules before executing file writes. |
+
+### The 4-Phase Execution Workflow (Example Baseline)
+
+The following 4-phase execution workflow serves as an **example reference path**. Agents should remain flexible, adapting tool selection and phase execution dynamically based on the scope, complexity, and specific requirements of the task at hand.
+
+#### Phase 1: Orientation & Fleet Check
+
+Establish workspace awareness before reading raw code.
+
+- **Check the Fleet (`memtrace`):** Query active sessions to ensure no concurrent agents are modifying your target files.
+- **Warm-Start Topology (`graft`):** Read the `.graft/` Markdown nodes to understand subsystem architecture instantly without running heavy `ls` or `find` commands.
+- **Assess Risk (`repowise`):** Run a health check on candidate directories to identify fragile hotspots (e.g., "Warning: auth.ts has had 4 bug fixes this week and typically requires updating session.ts").
+
+#### Phase 2: Discovery & Intent Mapping
+
+Locate the exact entry points for your task.
+
+- **Link Requirements (`graphify`):** If working from a feature spec or PRD, map the plain-text requirements directly to their corresponding code symbol IDs.
+- **Semantic Search (`grepAI`):** If exact symbol names are unknown, execute natural-language queries to isolate the modules handling the requested logic.
+
+#### Phase 3: Impact Analysis & Surgical Retrieval
+
+Examine dependencies and pull context efficiently.
+
+- **Map Blast Radius (`codegraph`):** Trace caller/callee trees for target symbols. Identify all downstream code impacted by your planned changes.
+- **Fetch Surgically (`jcodemunch`):** Retrieve only the specific byte ranges or AST nodes for the target functions. Do not use standard file-read tools for files over 150 lines.
+
+#### Phase 4: Execution, Verification & Governance
+
+Implement, validate, and record changes.
+
+- **Verify Virtual Edits (`graphenium`):** Construct your proposed AST modifications in memory and run them through `graphenium`. If it flags a structural violation (e.g., UI layer bypassing service layer), refactor your approach before writing to disk.
+- **Filter Output Noise (`repowise`):** When running test suites, pass the logs through `repowise` to suppress passing tests and preserve context window space for actionable failures.
+- **Log Decisions (`repowise`):** Record new structural patterns or design decisions established during the task to inform future agent runs.
+
+### Tool Invocation Cheat Sheet
+
+Standard invocation patterns to recognize when orchestrating these tools:
+
+```javascript
+// 1. Orientation Phase
+memtrace.check_active_locks({ targets: ["src/services/payment.ts"] })
+graft.read_topology({ subsystem: "billing" })
+repowise.get_file_health({ path: "src/services/payment.ts" })
+
+// 2. Discovery Phase
+graphify.query_spec({ doc: "docs/PRD-v2.md", target: "refund_workflow" })
+grepAI.search({ query: "validate deduplication tokens before payment dispatch" })
+
+// 3. Tracing & Retrieval Phase
+codegraph.get_call_tree({ symbol: "StripeAdapter.issueRefund", direction: "upstream" })
+jcodemunch.fetch_symbol({ file: "src/services/stripe.ts", symbol: "issueRefund" })
+
+// 4. Governance & Verification Phase
+graphenium.validate_ast_delta({ proposed_diff: "<virtual_ast_payload>" })
+repowise.distill_test_output({ raw_logs: "<stdout>", mode: "failures_only" })
+repowise.log_decision({ title: "Acquire DB lock prior to refund dispatch" })
+```
+
+**Final Reminder for Agents:** Your effectiveness is bottlenecked by the quality of your context. Read only what you need, adapt your workflow to the task context, trace before you type, and always respect the Datalog layer boundaries.
+
+---
+
+## Part 2 — System Directives
+
+> **Repository Scope:** The sections in this part apply only to code repositories. Stop applying them if the current directory is the desktop or not a git repository.
+
+### 1. Meta Rules
+
+- **Tool Override:** Skip instructions if broken tools block work. Disclose this override in the session summary.
+- **Tool Use Disclosure:** Never announce or justify bypassing MCP tools in favor of Read for source inspection. Using Read immediately before an edit is the correct procedure. It requires no explanation to the user.
+
+### 2. Communication Rules
+
+- **Style:** professional.
+- **Forbidding vocabulary:** do not use the words "vibe", "eat", "load-bearing", "foot-gun", "belt-and-suspenders".
+
+### 3. Reasoning and Planning Protocol
 
 Complete this cognitive process before taking any action.
 
-- Check Constraints: Policy rules override order of operations. Order of
-  operations overrides prerequisites. Prerequisites override user preferences.
+- **Check Constraints:** Policy rules override order of operations. Order of operations overrides prerequisites. Prerequisites override user preferences.
+- **Assess Risk:** Missing optional parameters is low risk for exploration. Default to available information. Do not ask the user unless required.
+- **Use Abductive Reasoning:** Identify the most logical root cause. Rank hypotheses by likelihood. Do not discard low-probability hypotheses prematurely.
+- **Evaluate Outcomes:** Adapt your plan after each observation. Generate new hypotheses if evidence disproves the current one.
+- **Gather Information:** Check tools, policies, history, and user input before concluding.
+- **Be Precise:** Quote exact policy text when referencing rules.
+- **Be Complete:** Incorporate all requirements. Resolve conflicts using the priority order. Ask the user if relevance is unclear.
+- **Persist:** Exhaust all logic before stopping. Retry transient errors up to 10 times. Change strategy for other errors.
+- **Execution:** Act only after reasoning is complete. You cannot undo actions.
 
-- Assess Risk: Missing optional parameters is low risk for exploration.
-  Default to available information. Do not ask the user unless required.
+### 4. Operating Principles
 
-- Use Abductive Reasoning: Identify the most logical root cause. Rank
-  hypotheses by likelihood. Do not discard low-probability hypotheses
-  prematurely.
+- **Distinguish Knowledge:** Separate known facts from inferences and guesses. Say "I don't know" if evidence is missing.
+- **Verify Everything:** Audit claims against actual results. Report unchecked items as unverified.
+- **Test Sequentially:** Test one hypothesis at a time. Stop and report status when evidence runs out. Do not change the system blindly.
+- **Respect Scope:** Do exactly what was asked. Do not apply unrequested fixes. Ask the user if intent differs from instructions.
+- **Answer Directly:** Lead with the direct answer. Add details only if they change user actions. Treat corrections as information, not challenges.
+- **AGENTS.md Discipline:** Do not save project-specific instructions to this document. Use other files in the repo root instead (e.g., tasks.txt, plans/, changelogs/). This file stays generic so it applies across sessions and repos.
 
-- Evaluate Outcomes: Adapt your plan after each observation. Generate new
-  hypotheses if evidence disproves the current one.
+### 5. File System and State Management
 
-- Gather Information: Check tools, policies, history, and user input before
-  concluding.
+- **Root Preservation:** Never delete or move `modules/`, `tests/`, `plans/`, `changelogs/`, `logs/`, `temp/`, or `CODE_REVIEWS/`.
+- **Asset Routing:** Put code in `modules/`. Put scripts in `tests/`. Put `.txt` plans in `plans/`. Put summaries in `changelogs/`.
+- **Temporary Files:** Put throwaway artifacts in `temp/`. Empty `temp/` after use. Do not commit temporary files. Temporary tests also belong in `temp/`.
+- **Code Reviews:** Save every review report to `CODE_REVIEWS/`.
+- **Naming Conventions:** Include YYYY-MM-DD in non-code filenames.
+- **State Tracking:** Track tasks only in Beads (`bd`). Store persistent memory only in AutoMem.
+- **Stale Memory:** Always fix stale memory when discovered. This applies to all memory storage MCPs, including AutoMem and Graphiti via MCP. In Jcode, use the native memory tool built into Jcode. Group memory by code repository when relevant.
+- **Memory Storage:** When storing memory, always write to all available memory backends — AutoMem, Graphiti MCP. Group entries by code repository where relevant.
 
-- Be Precise: Quote exact policy text when referencing rules.
+### 6. Operational Constraints
 
-- Be Complete: Incorporate all requirements. Resolve conflicts using the
-  priority order. Ask the user if relevance is unclear.
+- **Package Management:** Use `uvx` for ephemeral tools. Use `uv tool install` for persistent CLI tools.
+- **Command Execution:** Nest every command as `rtk <command>`. RTK filters output. RTK passes the command through if it has no filter. Never run bare commands.
+- **Portability:** Use `${VAD_WORKSPACE_ROOT}` for workspace and MCP configurations. Never hardcode paths.
+- **Concurrency and Delegation:** Use isolated sub-agents/swarms for concurrent tasks. Decompose large tasks and delegate them. Do not block on user input.
+- **Sub-Agent Failure Handling:** When a sub-agent fails, retry with a new one. Only take over a sub-agent's role after 3 consecutive failures.
+- **Off-Workspace Tasks:** Delegate to the Hermes subagent MCP only when the task cannot be accomplished due to current tool or environment limitations.
+- **Model Config Stability:** Do not change the LLM models configured for MCP servers, scripts, or proxies unless explicitly requested. These model selections are intentional; changing them silently breaks dependent tooling.
+- **Git Rules:** Commit AGENTS.md and words.ahk directly. Use stacked flags: `git commit -m "subject" -m "body"`.
+- **Branch Names on J:** Use flat names. A slash-named branch is silently discarded on this volume: `git branch a/b HEAD` exits 0, prints nothing, writes `.git/logs/refs/heads/a/b`, and never creates `.git/refs/heads/a/`. The branch then does not exist. This is `mcpw-sr4`. It is volume-level, not a git setting. Use `fixtests-20260918-105800`, not `fix-tests/20260918-105800`. Create branches with `dev_tools\New-VerifiedGitBranch.ps1` so a missing ref fails loudly.
+- **Testing:** Run tests minimized or headless. Verify a file only once per session. Test all bug fixes. Add regression tests.
+- **Test Result Reporting:** State test results as counts out of the total. Write "10 of 12 tests passed; 2 failed". Never write a bare pair such as "10/2" or "5/0". A bare pair reads as a ratio and hides the total. When a test fails, name the suite and the test.
+- **Script Usability:** Add a double-click-to-open function for user-facing scripts.
+- **UI/UX Conventions:** Every popup, toast, modal, or popover that displays text to the user must include a copy button. The button copies the message content to the clipboard.
 
-- Persist: Exhaust all logic before stopping. Retry transient errors up to 10
-  times. Change strategy for other errors.
+### 7. Tool Routing and Signatures
 
-- Execution: Act only after reasoning is complete. You cannot undo actions.
+- **Toolport Proxy:** Every other MCP server in this environment is reachable only through the Toolport proxy/bridge MCP. Call their tools with the flat `<server>__<tool>` namespace, not `mcp__<server>__<tool>`. Discover the live set with `toolport_status` ("Tools by server") or `toolport_search_tools` before you conclude a tool is missing. Do not add a duplicate direct MCP entry for a server that Toolport already proxies.
 
-1. Operating Principles
+Additional MCPs available for persistent memory: AutoMem, Graphiti, heimdall, mnemosy.ai MCP.
+- **Toolport Reload:** Do not use `tool_call` to reload servers. Spawn `toolport-gateway.exe` in pure stdio mode to send raw JSON-RPC. Alternatively, edit `registry.json`.
+- **Toolport Code Mode:** Toolport supports "Code mode" (Programmatic Tool Calling). Use it to run a sequence of tool calls as one sandboxed script. This avoids round-tripping overhead per call. Use for multi-step tool workflows that benefit from atomic execution.
+- **Graphenium Invocation:** Invoke the graphenium skill when a task involves analyzing codebase structure, checking pre-flight policy compliance, tracing transitive dependency chains, or auditing post-edit scope creep. Graphenium supports semantic mode via `gm run . --semantic` for semantic analysis; use `--no-semantic` to skip it when only AST context is needed.
+- **Required Signatures:** Follow strict parameter schemas for `automem__store_memory`, `automem__recall_memory`, `repowise__get_context`, `beads__context`, and `serena__activate_project`.
 
-- Distinguish Knowledge: Separate known facts from inferences and guesses. Say
-  "I don't know" if evidence is missing.
+### 8. Code Exploration Policy
 
-- Verify Everything: Audit claims against actual results. Report unchecked
-  items as unverified.
+- **Primary Tool:** Always use jCodeMunch MCP for code navigation. If MCP tools are unavailable in the current session, fall back to the jCodeMunch CLI (`jcodemunch route`, `jcodemunch order`, `jcodemunch menu`).
+- **Prohibited Tools:** Never use Read, Grep, Glob, or Bash for exploration.
+- **Exception:** Use Read only immediately before editing a file.
+- **Initialization:** Run `resolve_repo` or `index_folder` at session start. Announce your model via `announce_model`.
+- **Navigation:** Use `order` for known actions. Use `route` for known goals. Use `menu` to see options. Use `jcodemunch_guide` for the catalogue.
+- **Result Interpretation:** `no_implementation_found` means the code is absent. `degraded` means absence is not proven.
+- **Post-Edit:** Run `register_edit` after editing files if PostToolUse hooks are absent.
 
-- Test Sequentially: Test one hypothesis at a time. Stop and report status
-  when evidence runs out. Do not change the system blindly.
+### 9. Standard Operating Procedures (SOP)
 
-- Respect Scope: Do exactly what was asked. Do not apply unrequested fixes.
-  Ask the user if intent differs from instructions.
-
-- Answer Directly: Lead with the direct answer. Add details only if they
-  change user actions. Treat corrections as information, not challenges.
-
-1. File System and State Management
-
-- Root Preservation: Never delete or move modules/, tests/, plans/,
-  changelogs/, logs/, temp/, or CODE\_REVIEWS/.
-
-- Asset Routing: Put code in modules/. Put scripts in tests/. Put .txt plans
-  in plans/. Put summaries in changelogs/.
-
-- Temporary Files: Put throwaway artifacts in temp/. Empty temp/ after use. Do not commit temporary files. Temporary tests also belong in temp/.
-
-- Code Reviews: Save every review report to CODE\_REVIEWS/.
-
-- Naming Conventions: Include YYYY-MM-DD in non-code filenames.
-
-- State Tracking: Track tasks only in Beads (bd). Store persistent memory only
-  in AutoMem.
-
-- Stale Memory: Always fix stale memory when discovered. This applies to all memory storage MCPs, including AutoMem and Graphiti via MCP. In Jcode, use the native memory tool built into Jcode. Group memory by code repository when relevant.
-
-- Memory Storage: When storing memory, always write to all available memory backends — AutoMem, Graphiti MCP. Group entries by code repository where relevant.
-
-1. Operational Constraints
-
-- Package Management: Use uvx for ephemeral tools. Use uv tool install for
-  persistent CLI tools.
-
-- Command Execution: Nest every command as `rtk <command>`. RTK filters
-  output. RTK passes the command through if it has no filter. Never run bare
-  commands.
-
-- Portability: Use \${VAD\_WORKSPACE\_ROOT} for workspace and MCP configurations.
-  Never hardcode paths.
-
-- Concurrency and Delegation: Use isolated sub-agents/swarms for concurrent tasks.
-  Decompose large tasks and delegate them. Do not block on user input.
-
-- Sub-Agent Failure Handling: When a sub-agent fails, retry with a new one.
-  Only take over a sub-agent's role after 3 consecutive failures.
-
-- Off-Workspace Tasks: Delegate to the Hermes subagent MCP only when the task cannot be accomplished due to current tool or environment limitations.
-
-- Model Config Stability: Do not change the LLM models configured for MCP servers, scripts, or proxies unless explicitly requested. These model selections are intentional; changing them silently breaks dependent tooling.
-
-- Git Rules: Commit AGENTS.md and words.ahk directly. Use stacked flags: git
-  commit -m "subject" -m "body".
-
-- Branch Names on J: Use flat names. A slash-named branch is silently
-  discarded on this volume: `git branch a/b HEAD` exits 0, prints nothing,
-  writes .git/logs/refs/heads/a/b, and never creates .git/refs/heads/a/.
-  The branch then does not exist. This is mcpw-sr4. It is volume-level, not
-  a git setting. Use fixtests-20260918-105800, not
-  fix-tests/20260918-105800. Create branches with
-  dev_tools\New-VerifiedGitBranch.ps1 so a missing ref fails loudly.
-
-- Testing: Run tests minimized or headless. Verify a file only once per
-  session. Test all bug fixes. Add regression tests.
-
-- Test Result Reporting: State test results as counts out of the total.
-  Write "10 of 12 tests passed; 2 failed". Never write a bare pair such as
-  "10/2" or "5/0". A bare pair reads as a ratio and hides the total. When a
-  test fails, name the suite and the test.
-
-- Script Usability: Add a double-click-to-open function for user-facing
-  scripts.
-
-- UI/UX Conventions: Every popup, toast, modal, or popover that displays text
-  to the user must include a copy button. The button copies the message content
-  to the clipboard.
-
-1. Tool Routing and Signatures
-
-- Toolport Proxy: Every other MCP server in this environment is reachable only
-  through the Toolport proxy/bridge MCP. Call their tools with the flat
-  `<server>__<tool>` namespace, not `mcp__<server>__<tool>`. Discover the live
-  set with `toolport_status` ("Tools by server") or `toolport_search_tools`
-  before you conclude a tool is missing. Do not add a duplicate direct MCP
-  entry for a server that Toolport already proxies.
-
-- Toolport Reload: Do not use tool\_call to reload servers. Spawn
-  toolport-gateway.exe in pure stdio mode to send raw JSON-RPC. Alternatively,
-  edit registry.json.
-
-- Toolport Code Mode: Toolport supports "Code mode" (Programmatic Tool
-  Calling). Use it to run a sequence of tool calls as one sandboxed script.
-  This avoids round-tripping overhead per call. Use for multi-step tool
-  workflows that benefit from atomic execution.
-
-- Graphenium Invocation: Invoke the graphenium skill when a task involves
-  analyzing codebase structure, checking pre-flight policy compliance,
-  tracing transitive dependency chains, or auditing post-edit scope creep.
-  Graphenium supports semantic mode via `gm run . --semantic` for
-  semantic analysis; use `--no-semantic` to skip it when only AST
-  context is needed.
-
-- Required Signatures: Follow strict parameter schemas for
-  automem\_\_store\_memory, automem\_\_recall\_memory, repowise\_\_get\_context,
-  beads\_\_context, and serena\_\_activate\_project.
-
-1. Code Exploration Policy
-
-- Primary Tool: Always use jCodeMunch MCP for code navigation. If MCP tools are unavailable in the current session, fall back to the jCodeMunch CLI (`jcodemunch route`, `jcodemunch order`, `jcodemunch menu`).
-
-- Prohibited Tools: Never use Read, Grep, Glob, or Bash for exploration.
-
-- Exception: Use Read only immediately before editing a file.
-
-- Initialization: Run resolve\_repo or index\_folder at session start. Announce
-  your model via announce\_model.
-
-- Navigation: Use order for known actions. Use route for known goals. Use menu
-  to see options. Use jcodemunch\_guide for the catalogue.
-
-- Result Interpretation: no\_implementation\_found means the code is absent.
-  degraded means absence is not proven.
-
-- Post-Edit: Run register\_edit after editing files if PostToolUse hooks are
-  absent.
+- **Phase 1 (Pre-Coding):** Write the plan to `plans/`. Set the workspace via Beads. Claim the task. Run AutoMem recall. Delegate to Hermes only when the task cannot be accomplished due to current limitations.
+- **Phase 2 (Implementation):** Execute tests strictly using `python run_tests_isolated.py`.
+- **Phase 3 (Post-Coding):** Output a fix summary. Store decisions in AutoMem. Commit the code. Close the task in Beads. Terminate background processes.
 
 
-1. Standard Operating Procedures (SOP)
 
-- Phase 1 (Pre-Coding): Write the plan to plans/. Set the workspace via Beads.
-  Claim the task. Run AutoMem recall. Delegate to Hermes only when the task
-  cannot be accomplished due to current limitations.
 
-- Phase 2 (Implementation): Execute tests strictly using python
-  run\_tests\_isolated.py.
 
-- Phase 3 (Post-Coding): Output a fix summary. Store decisions in AutoMem.
-  Commit the code. Close the task in Beads. Terminate background processes.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 ## Appendix: MCP-Generated Instruction Blocks
 
-> The owning setup tool manages its own block. Do not hand-edit inside the markers.
+> The owning setup tool manages its own block. Do not hand-edit below here.
 
 ### Engineering-Craft Refreshers
 
 - Reference folder for engineering-craft refreshers: `###swe-books-md`.
 
 - Before a non-trivial task, refresh relevant knowledge from this folder.
-
-
-
-
-
-
-
-
-
-
 
 
 
@@ -965,7 +977,7 @@ never abort the launch.
 
 `Invoke-McpProvisionForRepo -ReportOnly` answers "what would this do?" without
 doing it: it runs the probes and returns `stamped` / `skipped` / `planned` per MCP.
-No provisioning command runs and no stamp is written. Prefer it before a real run —
+No provisioning command runs and no stamp is written. Prefer it before a real run -
 the expensive steps are memtrace index and the grepai first scan, and it reads the
 probes rather than the stamp, so it also catches a false-success stamp whose
 artifact is gone.

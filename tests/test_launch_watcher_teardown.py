@@ -7,7 +7,6 @@ These Python tests guard the LAUNCHER's wiring only.
 from pathlib import Path
 import re
 
-import pytest
 
 ROOT = Path(__file__).parent.parent
 LAUNCHER = ROOT / "###1.watchers_for_memtrace_grepai_graphenium_graphify-rs_repowise.ps1"

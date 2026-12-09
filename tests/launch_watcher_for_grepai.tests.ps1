@@ -82,7 +82,7 @@ function Extract-Function([string]$Source, [string]$Name) {
     }
     if ($end -lt 0) { throw "unbalanced braces for $Name" }
     $fn = $Source.Substring($idx, $end - $idx + 1)
-    $tmp = Join-Path $env:TEMP ("fn_" + $Name + "_" + [guid]::NewGuid() + ".ps1")
+    $tmp = Join-Path ([IO.Path]::GetTempPath()) ("fn_" + $Name + "_" + [guid]::NewGuid() + ".ps1")
     Set-Content -Path $tmp -Value $fn -Encoding utf8
     return $tmp
 }
@@ -94,7 +94,7 @@ foreach ($name in @('Get-GrepaiOllamaTarget')) {
 # --- Get-GrepaiOllamaTarget (vad-7uj regression: config-driven endpoint) -----
 Describe 'Get-GrepaiOllamaTarget' {
     It 'falls back to the documented default 11434 when no config exists' {
-        $scriptDir = Join-Path $env:TEMP ("gh_target_" + [guid]::NewGuid())
+        $scriptDir = Join-Path ([IO.Path]::GetTempPath()) ("gh_target_" + [guid]::NewGuid())
         New-Item -ItemType Directory -Path $scriptDir | Out-Null
         try {
             Should-Be (Get-GrepaiOllamaTarget) '127.0.0.1:11434'
@@ -103,7 +103,7 @@ Describe 'Get-GrepaiOllamaTarget' {
         }
     }
     It 'reads the endpoint from .grepai/config.yaml' {
-        $scriptDir = Join-Path $env:TEMP ("gh_target_" + [guid]::NewGuid())
+        $scriptDir = Join-Path ([IO.Path]::GetTempPath()) ("gh_target_" + [guid]::NewGuid())
         $ghDir = Join-Path $scriptDir '.grepai'
         New-Item -ItemType Directory -Path $ghDir -Force | Out-Null
         Set-Content -LiteralPath (Join-Path $ghDir 'config.yaml') -Value "version: 1`nembedder:`n    provider: ollama`n    endpoint: http://127.0.0.1:12134`n" -Encoding utf8
@@ -257,12 +257,18 @@ Describe 'grepai parent-death wiring (vad-r0i)' {
 
 Describe 'parent-death propagation (vad-r0i)' {
     It 'kills a job-assigned throwaway child when its dummy parent is hard-killed' {
+        if ($env:OS -ne 'Windows_NT') {
+            # Windows-only experiment (cmd.exe + System32 ping + job objects);
+            # on other hosts this counts as a pass-skip, never a failure.
+            Write-Host '  [SKIP] parent-death propagation is Windows-only' -ForegroundColor Yellow
+            return
+        }
         # Bounded experiment: a throwaway `cmd /c ping` child (never grepai, no
         # port) assigned to the shipped job must die when the dummy parent is
         # TerminateProcess-ed - the crash/kill case where no trap or engine event
         # can run. Cleans up its own scratch dir and every process it spawns.
         $jobModule = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\Modules\watcher_job_helpers.ps1'))
-        $work = Join-Path $env:TEMP ('vad_r0i_' + [guid]::NewGuid().ToString('N'))
+        $work = Join-Path ([IO.Path]::GetTempPath()) ('vad_r0i_' + [guid]::NewGuid().ToString('N'))
         New-Item -ItemType Directory -Path $work -Force | Out-Null
         $parentScript = Join-Path $work 'dummy_parent.ps1'
         $marker = Join-Path $work 'child.txt'

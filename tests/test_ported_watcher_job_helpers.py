@@ -15,11 +15,12 @@ import os
 import re
 import subprocess
 import sys
+
+import pytest
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
-import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
@@ -336,6 +337,7 @@ def test_watch_start_newest_wins():
 # 6. Live: kill-on-close on the job object (mcpw-xeu.5 acceptance)
 # ---------------------------------------------------------------------------
 
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows job objects are Windows-only")
 def test_live_child_dies_on_job_handle_close():
     job = absorbs.new_watcher_parent_death_job()
     assert job, "no job object on this machine"

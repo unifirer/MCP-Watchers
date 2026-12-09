@@ -25,9 +25,17 @@ Contract facts taken from ###1.watchers_for_memtrace_grepai_graphenium_graphify-
 """
 import re
 import subprocess
-from pathlib import Path
 
 import pytest
+import shutil
+import sys
+
+_IS_WINDOWS = sys.platform == "win32"  # CREATE_NO_WINDOW is Windows-only; 0 elsewhere
+_PS_HOST = shutil.which("pwsh") or shutil.which("powershell")
+# CREATE_NO_WINDOW / pwsh.exe are Windows spellings; resolve from PATH so
+# syntax tests run wherever pwsh exists and skip cleanly elsewhere.
+from pathlib import Path
+
 
 ROOT = Path(__file__).parent.parent
 LAUNCHER = ROOT / "###1.watchers_for_memtrace_grepai_graphenium_graphify-rs_repowise.ps1"
@@ -40,14 +48,16 @@ def _read():
 
 def test_launcher_powershell_syntax_ok():
     # ParseFile returns diagnostics; non-empty diagnostics => syntax error.
+    if not _PS_HOST:
+        pytest.skip("no pwsh/powershell on PATH")
     result = subprocess.run(
-        ["pwsh.exe", "-NoProfile", "-Command",
+        [_PS_HOST, "-NoProfile", "-Command",
          f"[System.Management.Automation.Language.Parser]::ParseFile"
          f"('{LAUNCHER}', [ref]$null, [ref]$null) | Out-Null; "
          f"$e=@(); [void][System.Management.Automation.Language.Parser]::ParseFile"
          f"('{LAUNCHER}', [ref]$null, [ref]$e); if($e){{exit 1}}; exit 0"],
         capture_output=True, text=True,
-        creationflags=0x08000000,  # CREATE_NO_WINDOW
+        creationflags=0x08000000 if _IS_WINDOWS else 0,  # CREATE_NO_WINDOW (Windows only)
     )
     assert result.returncode == 0, f"PowerShell syntax check failed:\n{result.stderr}"
 

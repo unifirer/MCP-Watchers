@@ -1,0 +1,17 @@
+MCP-Watchers beads sweep 2026-09-23 — orchestrate sub-agents, commit per bead
+Branch: mcpw-beads-sweep-20260921 (upstream gitlab/mcpw-beads-sweep-20260921, ahead 4)
+Scope: 50 open, 32 ready, 18 blocked, 0 in_progress. Fix ready first, then unblocked.
+
+Wave 1 (roots, parallel, 6 agents):
+A mcpw-b81.1 P1 core graphenium toggle — skill graphenium. Read Test-GmSemanticEnabled placement rule (after Test-LlmProxyReady close, never between Start-WatcherDetached and Test-LlmProxyReady). Tests: tests/test_launcher_gm_wiring.py + launcher_gm_semantic_build.tests.ps1.
+B mcpw-i15 P2 Pester counts 4->6 — derive expected count from grid builder, not hardcode. Suite tests/launcher_workspace_root.tests.ps1.
+C mcpw-xeu.2+.4+.7+.8 P2 python port leaf+hazards — skill general python. Modules/watcher_log_tail.py etc exist; verify with python run_tests_isolated.py + pytest. Do NOT touch launcher ps1 beyond host-constant re-key.
+D mcpw-ymo.2+.3 P1 mail flap — HIGH RISK: launcher is live control room, git object store damaged, only file backup _cnc_launcher_backup_20260923-1452.ps1 (pre-neo4j+a5q, restores drop work). ymo.3 code present but never executed (needs restart to verify); ymo.2 patch NOT applied by design. Take fresh file backup before any edit, preserve mcpw-cnc.2/.3 + a5q hunks. Do NOT change MCP model config.
+E mcpw-cnc.4+.7 P1 atlas pane+provision — memory mcp-watchers-atlas-neo4j-backend + mcp-watchers-launcher-1-the-watcher-pane-grid. Provision = 7th config step Order 1, empty argv, idempotency 3 keys, post-gate, .env gitignore. Pane: resolve reserved empty cell first, no ';' in wt command, use New-WatcherPaneScript.
+F mcpw-a1d P2 pip PYTHONPATH + mcpw-a5q P2 headroom :8787 + mcpw-anb blocked + mcpw-46c P3 dup-reaper + mcpw-qxj.3 P1 graftd + mcpw-4w4 P2 repowise drift + mcpw-3jm P3 qdrant + mcpw-nzc P3 sprawl + mcpw-sld P2 gateway (verify-only: cannot restart from session, record result).
+
+Wave 2 (unblocked by Wave 1): b81.2/.3/.4, xeu.3/.5/.6, anb, ymo.4/.5, cnc.8, b81.5/.6, i21, ymo.6.
+Wave 3 (OPTIONAL P3/P4): b81.7/.8/.9/.10, qxj.5/.7, xeu.9/.10/.11, cnc.5/.6.
+
+Per-bead protocol (SOP): bd update <id> --claim first; jCodeMunch preferred but gateway wedged (mcpw-sld: beads/grepai/atlas/jcodemunch/serena/headroom/mnemosyne 0 tools) so Read-before-Edit + rg fallback allowed — disclose override in summary. Tests: python run_tests_isolated.py for python-touched beads; Pester suite named in bead otherwise. Commit per bead: rtk git add <bead files only> && rtk git commit -m "subject" -m "body closes <id>". Push per user auth (overrides beads conservative default): rtk git push --dry-run github <branch> + gitlab <branch>, then push both. Dual-remote procedure from AutoMem a8e449c6 (github unifirer/MCP-Watchers.git + gitlab uni.universefire/mcp-watchers.git, verified 2026-09-19 e758f6b). Current branch push, not main. bd close <id> --reason only after tests green + committed. bd dolt push for beads sync separately.
+Skills: graphenium for b81, graft for qxj.3, repowise get_risk before launcher edits, memtrace find_symbol/get_impact for blast radius, automem store decisions, heimdall kb_search before impl.

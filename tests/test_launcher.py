@@ -34,6 +34,8 @@ import os
 import shutil
 import subprocess
 import sys
+
+_IS_WINDOWS = sys.platform == "win32"  # CREATE_NO_WINDOW is Windows-only; 0 elsewhere
 import tempfile
 from pathlib import Path
 
@@ -106,7 +108,7 @@ def test_launcher_powershell_suite_passes():
                 # sibling modules drive the same watchers; the ceiling has to
                 # survive the loaded case, or a slow run reads as a failure.
                 timeout=900,
-                creationflags=0x08000000,  # CREATE_NO_WINDOW
+                creationflags=0x08000000 if _IS_WINDOWS else 0,  # CREATE_NO_WINDOW (Windows only)
             )
         except subprocess.TimeoutExpired:
             timed_out = True

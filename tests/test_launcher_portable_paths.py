@@ -95,7 +95,10 @@ def test_resolution_keeps_warn_and_skip():
     src = _read()
     assert 'Write-Warning "litellm.exe not found' in src, "litellm must warn-and-skip."
     assert 'Write-Warning "litellm_config.yaml not found' in src, "litellm config must warn-and-skip."
-    assert 'Write-Warning "mcp-agent-mail run_server.cmd not found' in src, "mail must warn-and-skip."
+    # mcpw-ymo.2 (862b235): the mail backend supervisor now logs-and-skips
+    # via Write-BackendSupLog instead of Write-Warning; the skip is the
+    # contract this assertion pins.
+    assert 'Write-BackendSupLog "run_server.cmd not found - skipping relaunch"' in src, "mail must log-and-skip."
 
 
 def _supervisor_block():

@@ -56,3 +56,40 @@ desktop.ini
 
 # graft's local graph cache — regenerable, not committed (run `graft build`).
 /graft/
+# MCP-Watchers provision (bead mcpw-cnc.7): the atlas Neo4j credentials are
+# written into .env per repository and must never be committed.
+.env
+
+
+# Gas City
+.gc/
+.beads/*
+!.beads/identity.toml
+hooks/
+
+# codegraph MCP local graph cache - regenerable, not committed.
+.codegraph/
+
+# Root scratch residue (2026-12-10 root sweep): agent probe scripts, commit
+# message drafts, redirect captures, and editor backups never belong at root.
+/_*
+/temp-mcpw-*.txt
+/*.bak*
+/@tasks.txt
+/data/
+
+# Runtime caches and machine-local state (2026-12-10 untracked audit):
+# regenerable indexes, session flags, and local backups never belong in git.
+.repowise/lancedb/
+.repowise/vectors/
+.repowise/mcp_cache/
+.repowise/omissions/
+.repowise/hook-sessions/
+.planning/
+.dolt-backup/
+.bead-work/
+.claude/nf-session-seen-*.flag
+.claude/tdd-guard/
+.memdb.history/
+backups/
+/.config/

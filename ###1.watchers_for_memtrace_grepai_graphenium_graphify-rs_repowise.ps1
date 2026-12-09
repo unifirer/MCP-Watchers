@@ -639,7 +639,7 @@ function Test-Neo4jReady {
     } catch {
         return $false
     } finally {
-        if ($sock) { try { $sock.Close() } catch { } }
+        if ($sock) { try { $sock.Close() } catch { Write-Warning "Port-owner probe: socket close failed - $($_.Exception.Message)" } }
     }
 }
 

@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "skills": {
+    "opencode-ensemble": {
+      "source": "hueyexe/opencode-ensemble",
+      "sourceType": "github",
+      "skillPath": "skills/opencode-ensemble/SKILL.md",
+      "computedHash": "bb311e532719eb50402a999137b42a906773771e059eb799bd0301387c25c0e2"
+    }
+  }
+}

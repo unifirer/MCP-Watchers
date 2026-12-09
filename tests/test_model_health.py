@@ -3,7 +3,6 @@ import os
 import sys
 import time
 
-import pytest
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 # The proxy ships as "###2.llm_fallback_proxy.py" at the repo root. The leading

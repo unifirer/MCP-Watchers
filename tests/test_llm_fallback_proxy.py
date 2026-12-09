@@ -11,7 +11,6 @@ import sys
 import threading
 import urllib.error
 
-import pytest
 
 _spec = importlib.util.spec_from_file_location(
     "llm_fallback_proxy",

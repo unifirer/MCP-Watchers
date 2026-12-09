@@ -1,3 +1,4 @@
+issue-prefix: mw
 # Beads Configuration File
 # This file configures default behavior for all bd commands in this repository
 # All settings can also be set via environment variables (BD_* prefix)
@@ -72,3 +73,14 @@
 # - github.token    → use GITHUB_TOKEN env var instead
 
 sync.remote: "https://doltremoteapi.dolthub.com/uno/mcp-watchers"
+issue_prefix: mw
+dolt.auto-start: false
+dolt:
+  disable-event-flush: true
+  shared-server: false
+export.auto: false
+backup.enabled: false
+gc.endpoint_origin: managed_city
+gc.endpoint_status: verified
+dolt.mode: server
+types.custom: molecule,convoy,message,event,gate,merge-request,agent,role,rig,session,spec,convergence,step,startup-health-episode,op

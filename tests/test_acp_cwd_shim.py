@@ -1,11 +1,18 @@
-import importlib.util
-import sys
+"""Tests for tools/acp_cwd_shim.py.
 
-spec = importlib.util.spec_from_file_location(
-    "shim", r"J:\audio\MCP-Watchers\tools\acp_cwd_shim.py"
-)
-shim = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(shim)
+The shim path is resolved relative to this file so the suite collects on
+any machine. The previous version hardcoded J:\\audio\\MCP-Watchers and
+ran its checks at import time, which broke collection everywhere else.
+"""
+import importlib.util
+from pathlib import Path
+
+import pytest
+
+_SHIM_PATH = Path(__file__).resolve().parent.parent / "tools" / "acp_cwd_shim.py"
+_spec = importlib.util.spec_from_file_location("acp_cwd_shim", _SHIM_PATH)
+shim = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(shim)
 
 CASES = [
     ("/tmp/docker-desktop-root/run/desktop/mnt/host/j/audio/MCP-Watchers",
@@ -24,27 +31,20 @@ CASES = [
     ("/tmp/docker-desktop-root/run/desktop/mnt/host/1bad", None),
 ]
 
-fail = 0
-for src, want in CASES:
-    got = shim.wsl_mount_to_windows(src)
-    ok = got == want
-    if not ok:
-        fail += 1
-    print("%-4s %r -> %r (want %r)" % ("PASS" if ok else "FAIL", src, got, want))
 
-# request rewriting
-req = {"jsonrpc": "2.0", "id": 2, "method": "session/new",
-       "params": {"cwd": "/tmp/docker-desktop-root/run/desktop/mnt/host/j/audio/MCP-Watchers",
-                  "mcpServers": []}}
-changed = shim.rewrite_request(req)
-print("%-4s rewrite_request changed=%s cwd=%r" % (
-    "PASS" if changed and req["params"]["cwd"] == r"J:\audio\MCP-Watchers" else "FAIL",
-    changed, req["params"]["cwd"]))
+@pytest.mark.parametrize("src,want", CASES)
+def test_wsl_mount_to_windows(src, want):
+    assert shim.wsl_mount_to_windows(src) == want
 
-req2 = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": 1}}
-changed2 = shim.rewrite_request(req2)
-print("%-4s no-cwd request untouched=%s" % ("PASS" if not changed2 else "FAIL", not changed2))
 
-print()
-print("failures:", fail)
-sys.exit(1 if fail else 0)
+def test_rewrite_request_rewrites_cwd():
+    req = {"jsonrpc": "2.0", "id": 2, "method": "session/new",
+           "params": {"cwd": "/tmp/docker-desktop-root/run/desktop/mnt/host/j/audio/MCP-Watchers",
+                      "mcpServers": []}}
+    assert shim.rewrite_request(req) is True
+    assert req["params"]["cwd"] == r"J:\audio\MCP-Watchers"
+
+
+def test_rewrite_request_without_cwd_untouched():
+    req2 = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": 1}}
+    assert shim.rewrite_request(req2) is False

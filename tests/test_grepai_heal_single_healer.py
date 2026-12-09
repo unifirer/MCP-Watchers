@@ -18,6 +18,9 @@ the launcher. Each assertion below reads whichever file owns the symbol.
 """
 import re
 import subprocess
+import sys
+
+_IS_WINDOWS = sys.platform == "win32"  # CREATE_NO_WINDOW is Windows-only; 0 elsewhere
 from pathlib import Path
 
 ROOT = Path(__file__).parent.parent
@@ -135,7 +138,7 @@ def _run_ps(script):
     return subprocess.run(
         ["pwsh", "-NoProfile", "-NonInteractive", "-Command", script + "\nexit 0"],
         capture_output=True, text=True, timeout=120,
-        creationflags=0x08000000,  # CREATE_NO_WINDOW
+        creationflags=0x08000000 if _IS_WINDOWS else 0,  # CREATE_NO_WINDOW (Windows only)
     )
 
 
@@ -158,7 +161,7 @@ def test_supervisor_gate_is_fresh_stamp_only():
     fn = _pane_function("Test-SupervisorAlive")
     res = _run_ps(r"""
 %s
-$dir = Join-Path $env:TEMP ('vad_7qf0_' + [guid]::NewGuid().ToString('N'))
+$dir = Join-Path ([IO.Path]::GetTempPath()) ('vad_7qf0_' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $dir -Force | Out-Null
 try {
     $lock = Join-Path $dir 'launcher.lock'

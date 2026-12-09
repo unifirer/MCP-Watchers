@@ -21,6 +21,11 @@ the same way the supervisor runspace does.
 """
 import re
 import subprocess
+import sys
+
+import pytest
+
+_IS_WINDOWS = sys.platform == "win32"  # CREATE_NO_WINDOW is Windows-only; 0 elsewhere
 from pathlib import Path
 
 ROOT = Path(__file__).parent.parent
@@ -117,7 +122,7 @@ def test_module_parses():
          "$e=@(); [void][System.Management.Automation.Language.Parser]::ParseFile('%s', [ref]$null, [ref]$e); "
          "if($e){$e | ForEach-Object { $_.Message }; exit 1}; exit 0" % JOB_HELPERS],
         capture_output=True, text=True,
-        creationflags=0x08000000,  # CREATE_NO_WINDOW
+        creationflags=0x08000000 if _IS_WINDOWS else 0,  # CREATE_NO_WINDOW (Windows only)
     )
     assert result.returncode == 0, (
         "watcher_job_helpers.ps1 parse failed:\n%s\n%s" % (result.stdout, result.stderr)
@@ -275,7 +280,7 @@ def _run_ps(script):
         ["pwsh", "-NoProfile", "-NonInteractive", "-Command",
          script.replace("__MODULE__", str(JOB_HELPERS)) + "\nexit 0"],
         capture_output=True, text=True, timeout=120,
-        creationflags=0x08000000,  # CREATE_NO_WINDOW
+        creationflags=0x08000000 if _IS_WINDOWS else 0,  # CREATE_NO_WINDOW (Windows only)
     )
 
 
@@ -291,7 +296,7 @@ def test_litellm_config_rejects_non_ascii_api_key():
     res = _run_ps(r"""
 $ErrorActionPreference = 'Continue'
 . '__MODULE__'
-$dir = Join-Path $env:TEMP ('vad_sef_cfg_' + [guid]::NewGuid().ToString('N'))
+$dir = Join-Path ([IO.Path]::GetTempPath()) ('vad_sef_cfg_' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $dir -Force | Out-Null
 try {
     $cfg = Join-Path $dir 'litellm_config.yaml'
@@ -322,7 +327,7 @@ def test_litellm_config_accepts_ascii_config():
     res = _run_ps(r"""
 $ErrorActionPreference = 'Continue'
 . '__MODULE__'
-$dir = Join-Path $env:TEMP ('vad_sef_cfg_' + [guid]::NewGuid().ToString('N'))
+$dir = Join-Path ([IO.Path]::GetTempPath()) ('vad_sef_cfg_' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $dir -Force | Out-Null
 try {
     $cfg = Join-Path $dir 'litellm_config.yaml'
@@ -357,6 +362,7 @@ Write-Output ('ZERO=' + (Get-LitellmBackoffDelay -ConsecutiveFailures 0))
     assert "ZERO=10" in res.stdout, "0/1 failures must return the base delay"
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="Start-Process / Get-Process reap fixture is Windows-only")
 def test_stop_prior_litellm_proxy_reaps_only_live_pids():
     # vad-olv: <=0 and already-dead PIDs return $false without throwing (the
     # supervisor calls this on every dead-path relaunch); a live PID is killed
@@ -400,7 +406,7 @@ def test_backup_litellm_stderr_appends_timestamped_generation():
     res = _run_ps(r"""
 $ErrorActionPreference = 'Continue'
 . '__MODULE__'
-$dir = Join-Path $env:TEMP ('vad_sef_err_' + [guid]::NewGuid().ToString('N'))
+$dir = Join-Path ([IO.Path]::GetTempPath()) ('vad_sef_err_' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $dir -Force | Out-Null
 try {
     $log = Join-Path $dir 'litellm-proxy.log'
@@ -491,7 +497,7 @@ def test_grepai_supervisor_reaps_on_idle_and_never_relaunches():
 def test_grepai_idle_timeout_minutes_reads_config_and_defaults():
     res = _run_ps(r"""
 . '__MODULE__'
-$dir = Join-Path $env:TEMP ('vad_jmw_cfg_' + [guid]::NewGuid().ToString('N'))
+$dir = Join-Path ([IO.Path]::GetTempPath()) ('vad_jmw_cfg_' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $dir -Force | Out-Null
 try {
     $cfg = Join-Path $dir 'config.yaml'
@@ -529,7 +535,7 @@ def test_grepai_idle_clock_ignores_the_daemons_housekeeping():
     # 2026-09-15: the worktree log kept growing every 5 min with changed_files=0.
     res = _run_ps(r"""
 . '__MODULE__'
-$dir = Join-Path $env:TEMP ('vad_jmw_log_' + [guid]::NewGuid().ToString('N'))
+$dir = Join-Path ([IO.Path]::GetTempPath()) ('vad_jmw_log_' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $dir -Force | Out-Null
 try {
     $now = Get-Date
@@ -585,7 +591,7 @@ def test_grepai_idle_clock_returns_unknown_for_housekeeping_only_window():
     # the watcher had indexed.
     res = _run_ps(r"""
 . '__MODULE__'
-$dir = Join-Path $env:TEMP ('vad_z0mg_' + [guid]::NewGuid().ToString('N'))
+$dir = Join-Path ([IO.Path]::GetTempPath()) ('vad_z0mg_' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $dir -Force | Out-Null
 try {
     $now = Get-Date
@@ -620,7 +626,7 @@ def test_grepai_idle_clock_prefers_the_freshest_clock_over_a_stale_log():
     # recent activity either clock can prove.
     res = _run_ps(r"""
 . '__MODULE__'
-$dir = Join-Path $env:TEMP ('vad_1ak_' + [guid]::NewGuid().ToString('N'))
+$dir = Join-Path ([IO.Path]::GetTempPath()) ('vad_1ak_' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $dir -Force | Out-Null
 try {
     $now = Get-Date

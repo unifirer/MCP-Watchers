@@ -1,8 +1,9 @@
 {
-  "database": "dolt",
-  "backend": "dolt",
-  "dolt_mode": "server",
-  "dolt_server_host": "127.0.0.1",
-  "dolt_database": "mcpw",
-  "project_id": "c66fa6ef-a226-4b8f-831f-462529fc4fe8"
+    "backend":  "dolt",
+    "database":  "dolt",
+    "dolt_database":  "mcpw",
+    "dolt_mode":  "server",
+    "project_id":  "c66fa6ef-a226-4b8f-831f-462529fc4fe8",
+    "dolt_server_host":  "127.0.0.1",
+    "dolt_server_port":  18591
 }

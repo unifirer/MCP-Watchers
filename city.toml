@@ -1,0 +1,68 @@
+[workspace]
+provider = "jcode"
+
+[providers]
+[providers.jcode]
+base = ""
+command = "/tmp/docker-desktop-root/run/desktop/mnt/host/c/Users/yuni/AppData/Local/jcode/bin/jcode.exe"
+args = ["acp"]
+prompt_mode = "none"
+ready_delay_ms = 0
+supports_acp = true
+[providers.jcode-high]
+base = ""
+command = "/tmp/docker-desktop-root/run/desktop/mnt/host/c/Users/yuni/AppData/Local/jcode/bin/jcode.exe"
+args = ["acp"]
+prompt_mode = "none"
+ready_delay_ms = 0
+supports_acp = true
+acp_command = "/tmp/docker-desktop-root/run/desktop/mnt/host/c/Python314/python.exe"
+acp_args = ["C:/Users/yuni/.jcode/acp_cwd_shim.py", "acp", "--socket", "C:/Users/yuni/AppData/Local/Temp/jcode-gc-high.sock", "--provider-profile", "ember-gc-high", "--model", "meta/muse-ember-1.1:free"]
+[providers.jcode-low]
+base = ""
+command = "/tmp/docker-desktop-root/run/desktop/mnt/host/c/Users/yuni/AppData/Local/jcode/bin/jcode.exe"
+args = ["acp"]
+prompt_mode = "none"
+ready_delay_ms = 0
+supports_acp = true
+acp_command = "/tmp/docker-desktop-root/run/desktop/mnt/host/c/Python314/python.exe"
+acp_args = ["C:/Users/yuni/.jcode/acp_cwd_shim.py", "acp", "--socket", "C:/Users/yuni/AppData/Local/Temp/jcode-gc-low.sock", "--provider-profile", "ember-gc-low", "--model", "meta/muse-ember-1.1:free"]
+[providers.jcode-med]
+base = ""
+command = "/tmp/docker-desktop-root/run/desktop/mnt/host/c/Users/yuni/AppData/Local/jcode/bin/jcode.exe"
+args = ["acp"]
+prompt_mode = "none"
+ready_delay_ms = 0
+supports_acp = true
+acp_command = "/tmp/docker-desktop-root/run/desktop/mnt/host/c/Python314/python.exe"
+acp_args = ["C:/Users/yuni/.jcode/acp_cwd_shim.py", "acp", "--socket", "C:/Users/yuni/AppData/Local/Temp/jcode-gc-med.sock", "--provider-profile", "ember-gc-med", "--model", "meta/muse-ember-1.1:free"]
+
+[defaults]
+[defaults.rig]
+[defaults.rig.imports]
+[defaults.rig.imports.gc]
+source = "https://github.com/gastownhall/gascity-packs/tree/main/gascity/roles"
+version = "sha:5bf643ca55bd20f080994cc31414ee4596015a0c"
+
+[patches]
+
+[[patches.agent]]
+name = "mayor"
+provider = "jcode-high"
+
+[[patches.agent]]
+name = "dog"
+provider = "jcode-low"
+
+[[patches.agent]]
+name = "jcode"
+session = "acp"
+provider = "jcode-med"
+
+[session]
+[session.acp]
+handshake_timeout = "60s"
+output_buffer_lines = 1000
+
+[agent_defaults]
+provider = "jcode-med"

@@ -1,0 +1,51 @@
+# Neo4j backend for atlas-mcp-server (Toolport server id: atlas)
+#
+# Captured from the LIVE container 'neo4j-atlas-mcp-server' on 2026-09-23.
+# Before this file the definition existed nowhere: the container had been
+# created with plain `docker run` (docker inspect shows no com.docker.compose.*
+# labels) and the atlas npm package ships no compose file.
+#
+# READ THIS BEFORE RUNNING `docker compose up -d`
+# The live container already owns the name below and both published ports, so
+# `up -d` against this file fails loudly with a name conflict. That is
+# intentional: it must never silently start a second, empty database.
+# The live data sits in two ANONYMOUS volumes that this file cannot adopt.
+# Adopting this file therefore requires a data migration - see README.md.
+# `docker compose down -v` destroys the named volumes. There is no undo.
+
+services:
+  neo4j:
+    image: neo4j:5-community
+    container_name: neo4j-atlas-mcp-server
+    restart: unless-stopped
+    ports:
+      - "7474:7474"   # HTTP / Neo4j Browser console
+      - "7687:7687"   # Bolt - the port atlas actually connects through
+    environment:
+      NEO4J_AUTH: "neo4j/${NEO4J_PASSWORD:?set NEO4J_PASSWORD in .env}"
+      NEO4J_PLUGINS: '["apoc"]'
+      NEO4J_dbms_usage__report_enabled: "false"
+    volumes:
+      - neo4j-atlas-data:/data
+      - neo4j-atlas-logs:/logs
+    healthcheck:
+      # A real query, not merely an open port. This is the whole point: the
+      # container publishes 7687 and reports Running well before Bolt serves
+      # traffic, which is why atlas recorded 165 'read ECONNRESET' driver
+      # failures between 2026-09-11 and 2026-09-22 (one of them 9 seconds
+      # after the container started).
+      #
+      # cypher-shell and wget exist in this image; curl and nc do not.
+      # Verified working against the live container 2026-09-23:
+      #   cypher-shell -u neo4j -p password2 'RETURN 1 AS ready;'  ->  exit 0
+      test: ["CMD-SHELL", "cypher-shell -u neo4j -p '${NEO4J_PASSWORD}' 'RETURN 1' || exit 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+      start_period: 60s
+
+volumes:
+  neo4j-atlas-data:
+    name: neo4j-atlas-data
+  neo4j-atlas-logs:
+    name: neo4j-atlas-logs

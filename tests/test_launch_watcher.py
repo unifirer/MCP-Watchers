@@ -1,5 +1,12 @@
 import os
+import shutil
 import subprocess
+import sys
+
+_IS_WINDOWS = sys.platform == "win32"
+_PS_HOST = shutil.which("pwsh") or shutil.which("powershell")
+# CREATE_NO_WINDOW / pwsh.exe are Windows spellings; resolve from PATH so
+# syntax tests run wherever pwsh exists and skip cleanly elsewhere.
 from pathlib import Path
 
 import pytest
@@ -30,7 +37,6 @@ def test_launch_watcher_gm_log_utf8_no_mojibake(tmp_path):
     no cp1252 mojibake."""
     import shutil
     import subprocess
-    import sys
 
     shell = shutil.which("pwsh") or shutil.which("powershell")
     if not shell:
@@ -119,11 +125,13 @@ def test_launch_watcher_script_prevents_false_positives():
         "Launcher must verify the watcher process is live (not rely on --status text)."
 
 def test_launch_watcher_powershell_syntax():
+    if not _PS_HOST:
+        pytest.skip("no pwsh/powershell on PATH")
     script_path = Path(__file__).parent.parent / "###1.watchers_for_memtrace_grepai_graphenium_graphify-rs_repowise.ps1"
-    
+
     # Perform a syntax/parse check in PowerShell without executing the entire process
     cmd = [
-        "powershell.exe",
+        _PS_HOST,
         "-NoProfile",
         "-Command",
         f"$tokens = $null; $errors = $null; [System.Management.Automation.Language.Parser]::ParseFile('{script_path}', [ref]$tokens, [ref]$errors) | Out-Null"
@@ -187,7 +195,6 @@ def test_launch_watcher_stays_open_visible(tmp_path):
     several seconds later (i.e. it did not exit immediately). The process is then
     terminated. Skipped if grepai/Ollama are unavailable. Non-interactive: no
     window is shown (uses -WindowStyle Hidden-equivalent via CreateNoWindow)."""
-    import shutil
     import subprocess
     import time
 
@@ -199,12 +206,12 @@ def test_launch_watcher_stays_open_visible(tmp_path):
     # Launch detached so the test controls its lifetime; no visible window.
     proc = subprocess.Popen(
         [
-            "pwsh.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
+            _PS_HOST or "pwsh.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
             "-File", str(script_path),
         ],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
-        creationflags=0x08000000,  # CREATE_NO_WINDOW
+        creationflags=0x08000000 if _IS_WINDOWS else 0,  # CREATE_NO_WINDOW (Windows only)
     )
     try:
         # Give it time to launch grepai, wait for readiness (.ready file or live
@@ -232,12 +239,12 @@ def test_launch_watcher_stays_open_visible(tmp_path):
             # `grepai watch --background` spawns `grepai.EXE" mcp-serve <repo>`
             # -- it does NOT carry the `watch` token, so we match 'mcp-serve'.
             wmi = subprocess.run(
-                ["powershell.exe", "-NoProfile", "-Command",
+                [(_PS_HOST or "powershell.exe"), "-NoProfile", "-Command",
                  "Get-CimInstance Win32_Process -Filter \"Name='grepai.exe'\" "
                  "| Where-Object { $_.CommandLine -and $_.CommandLine -match 'mcp-serve' } "
                  "| Select-Object -First 1"],
                 capture_output=True, text=True, timeout=10,
-                creationflags=0x08000000,  # CREATE_NO_WINDOW
+                creationflags=0x08000000 if _IS_WINDOWS else 0,  # CREATE_NO_WINDOW (Windows only)
             )
             has_ready = bool(wmi.stdout.strip())
         if not has_ready:
@@ -261,12 +268,12 @@ def test_launch_watcher_stays_open_visible(tmp_path):
         # pidfile), so also kill the live mcp-serve daemon directly.
         subprocess.run(["grepai", "watch", "--stop"], check=False)
         subprocess.run(
-            ["pwsh.exe", "-NoProfile", "-Command",
+            [_PS_HOST or "pwsh.exe", "-NoProfile", "-Command",
              "Get-CimInstance Win32_Process -Filter \"Name='grepai.exe'\" "
              "| Where-Object { $_.CommandLine -and $_.CommandLine -match 'mcp-serve' } "
              "| ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"],
             capture_output=True, text=True, timeout=60,
-            creationflags=0x08000000,  # CREATE_NO_WINDOW
+            creationflags=0x08000000 if _IS_WINDOWS else 0,  # CREATE_NO_WINDOW (Windows only)
         )
         if proc.poll() is None:
             proc.terminate()
@@ -374,7 +381,7 @@ def _grepai_watcher_ready():
     if list(_glob.glob(str(ready_glob))):
         return True
     wmi = subprocess.run(
-        ["powershell.exe", "-NoProfile", "-Command",
+        [(_PS_HOST or "powershell.exe"), "-NoProfile", "-Command",
          "Get-CimInstance Win32_Process -Filter \"Name='grepai.exe'\" "
          "| Where-Object { $_.CommandLine -and $_.CommandLine -match 'mcp-serve' } "
          "| Select-Object -First 1"],
@@ -402,7 +409,6 @@ def test_launch_watcher_background_tracks_changes():
     start/stop it concurrently (the 2026-07-12 parallel race).
     """
     import re
-    import shutil
     import subprocess
     import time
     import glob as _glob

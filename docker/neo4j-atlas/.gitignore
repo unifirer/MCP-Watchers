@@ -1,0 +1,3 @@
+# The real .env holds NEO4J_PASSWORD. The repo-root .gitignore only ignores
+# .repowise/.env, so without this file a copied .env would be committed.
+.env

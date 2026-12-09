@@ -1,0 +1,7 @@
+.grepai/
+.repowise/
+.memdb/
+.codegraph/
+.gc/
+.memtrace/
+temp/

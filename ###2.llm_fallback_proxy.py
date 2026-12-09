@@ -495,6 +495,12 @@ def route_chat_completions(raw_body: bytes, headers: dict | None = None):
     ).encode(), watcher_id
 
 
+# Hard cap on a proxied request body. Chat-completion payloads are far
+# below this; the cap stops a runaway or hostile local client from making
+# a handler thread buffer unbounded input.
+_MAX_REQUEST_BODY_BYTES = 16 * 1024 * 1024
+
+
 class _Handler(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -526,7 +532,18 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         if self.headers.get("Expect", "").lower() == "100-continue":
             self.wfile.write(b"HTTP/1.1 100 Continue\r\n\r\n")
             self.wfile.flush()
-        length = int(self.headers.get("Content-Length", 0))
+        try:
+            length = int(self.headers.get("Content-Length", 0))
+        except ValueError:
+            length = -1
+        if length < 0 or length > _MAX_REQUEST_BODY_BYTES:
+            body = b'{"error":"invalid content-length"}'
+            self.send_response(400)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         raw = self.rfile.read(length) if length > 0 else b"{}"
         hdrs = {k: v for k, v in self.headers.items()}
         upstream, status, data, watcher_id = route_chat_completions(raw, headers=hdrs)

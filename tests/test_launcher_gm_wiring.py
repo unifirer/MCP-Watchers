@@ -4,7 +4,7 @@
 # incremental writers are gone (gm 0.19.3's `gm watch` / `gm run . --update`
 # replace graph.json with only the re-extracted files' nodes), that the live
 # rebuild is a full AST-only `gm run`, and that the exe resolution fix holds.
-import re, pathlib
+import pathlib
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 LAUNCHER = ROOT / "###1.watchers_for_memtrace_grepai_graphenium_graphify-rs_repowise.ps1"

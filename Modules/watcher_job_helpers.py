@@ -54,10 +54,11 @@ import sys
 import time
 from datetime import datetime
 
-try:
-    from Modules import watcher_patterns as _patterns
-except ImportError:  # pragma: no cover - direct-file execution fallback
-    import watcher_patterns as _patterns
+# NOTE: watcher_patterns is intentionally NOT imported here. An earlier
+# revision imported it as _patterns for the pane-host name, but no helper in
+# this module reads it (the host name arrives as data or is matched
+# literally, exactly as in the .ps1). Ruff F401 flagged the dead import in
+# the mw-9to review; keeping the note so the import is not re-added.
 
 STALE_PATTERNS = ("grepai-worktree-*.pid*", "grepai-stop-*")
 SPAWN_PID_PATTERNS = ("grepai-watch.pid", "grepai-watch.pid.tmp",

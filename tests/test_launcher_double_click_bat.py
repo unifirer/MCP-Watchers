@@ -21,9 +21,14 @@ stall). The structural wrapper guarantees double-click reaches the .ps1.
 """
 
 from pathlib import Path
+import shutil
 import subprocess
 
 import pytest
+_PS_HOST = shutil.which("pwsh") or shutil.which("powershell")
+# CREATE_NO_WINDOW / pwsh.exe are Windows spellings; resolve from PATH so
+# syntax tests run wherever pwsh exists and skip cleanly elsewhere.
+
 
 ROOT = Path(__file__).resolve().parent.parent
 LAUNCHER = ROOT / "###1.watchers_for_memtrace_grepai_graphenium_graphify-rs_repowise.ps1"
@@ -49,9 +54,11 @@ def test_controller_bat_wrapper_exists_and_bypasses_policy():
 
 def test_controller_launcher_powershell_syntax_ok():
     """Parse the controller script with PowerShell's parser; no syntax errors."""
+    if not _PS_HOST:
+        pytest.skip("no pwsh/powershell on PATH")
     result = subprocess.run(
         [
-            "pwsh.exe", "-NoProfile", "-Command",
+            _PS_HOST, "-NoProfile", "-Command",
             f"$e=@();$t=$null;"
             f"[System.Management.Automation.Language.Parser]::ParseFile('{LAUNCHER}',[ref]$t,[ref]$e)"
             f" | Out-Null; if($e){{exit 1}}; exit 0",

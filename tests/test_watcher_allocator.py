@@ -2,7 +2,6 @@ import importlib.util
 import os
 import sys
 
-import pytest
 
 ROOT = os.path.join(os.path.dirname(__file__), "..", "dev_tools")
 sys.path.insert(0, ROOT)

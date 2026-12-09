@@ -56,7 +56,6 @@ Run it immediately before staging, and again after staging but before commit
 """
 
 import argparse
-import fnmatch
 import os
 import re
 import shutil

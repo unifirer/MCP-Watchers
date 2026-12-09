@@ -77,7 +77,7 @@ def test_arg_line_quotes_only_what_needs_it():
 
 
 def test_failure_reason_is_one_truncated_line():
-    launched = prov.ProvisionResult()
+    prov.ProvisionResult()  # constructed only to prove it does not raise
     assert "no result" in prov.get_mcp_provision_failure_reason(None, 1, "gm init")
     dead = prov.ProvisionResult()
     dead.error = "missing"
@@ -183,6 +183,7 @@ def _write_fake_graft(fake_dir):
     return str(shim)
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="fake graft shim is a Windows .cmd batch file")
 def test_fake_graft_provisions_stamps_and_idempotently_restamps(tmp_path,
                                                                 monkeypatch):
     root = str(tmp_path)

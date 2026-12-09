@@ -85,6 +85,11 @@ hooks/
 .repowise/mcp_cache/
 .repowise/omissions/
 .repowise/hook-sessions/
+.repowise/.update.pending
+.repowise/.update.queued
+.repowise/wiki.db-shm
+.repowise/wiki.db-wal
+.repowise/config.yaml.bak-*
 .planning/
 .dolt-backup/
 .bead-work/

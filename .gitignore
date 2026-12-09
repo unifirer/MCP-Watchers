@@ -90,6 +90,15 @@ hooks/
 .repowise/wiki.db-shm
 .repowise/wiki.db-wal
 .repowise/config.yaml.bak-*
+# Repowise regenerable caches/state (untracked 2026-12-10): pickle caches,
+# commit-window cache, knowledge-graph export, sync state, and job records
+# are rebuilt by `repowise update`. Hand-written config stays tracked:
+# .repowise/config.yaml and .repowise/mcp.json.
+.repowise/*.pkl
+.repowise/commit_window_cache.json
+.repowise/knowledge-graph.json
+.repowise/state.json
+.repowise/jobs/
 .planning/
 .dolt-backup/
 .bead-work/

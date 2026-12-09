@@ -82,6 +82,15 @@ def main():
 
     print("suite   : %s" % suite)
     print("pester  : %s  [%s]" % (version, mode))
+    # env=dict(os.environ), NOT the inherited raw block (env=None). A Bash session
+    # exports the lowercase proxy pair (https_proxy/http_proxy) on top of the
+    # machine-level uppercase ones, so the raw block carries BOTH spellings of the
+    # same name. PowerShell's Start-Process then throws before any assertion runs:
+    #   Item has already been added. Key in dictionary: 'HTTPS_PROXY'
+    # which killed T18 in tests/launcher_tests.ps1 and 2 tests in
+    # tests/launcher_watcher_panes.tests.ps1 - an environment artefact reported as
+    # a suite failure. Python's os.environ view is case-normalised, so handing it
+    # over collapses the duplicate and the suite runs as it does from a console.
     r = subprocess.run(
         [host, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", cmd],
         capture_output=True,
@@ -89,6 +98,7 @@ def main():
         errors="replace",  # launcher output carries cp1252 bytes
         timeout=900,
         cwd=sp.ROOT,
+        env=dict(os.environ),
     )
     out = r.stdout or ""
     passed, fails = sp.parse(out)

@@ -114,6 +114,63 @@ function Get-GrepaiSpawnLogPair {
 }
 
 # ---------------------------------------------------------------------------
+# 2026-09-24: pick the log the grepai PANE should tail.
+#
+# THE BUG: the grepai pane opened showing FOUR-DAY-OLD lines - 154
+# "failed to delete existing chunks: failed to delete points: Delete() failed:
+# J__audio_MCP-Watchers: rpc error: code = Canceled desc = context canceled"
+# failures stamped 2026-09-20 21:24:03 - while grepai itself was healthy (its
+# 2026-09-24 run finished "236 files indexed, 1823 chunks created, 0 files
+# removed, 0 skipped"). The pane path was resolved with
+#   Get-ChildItem grepai-worktree-*.log | Sort LastWriteTime -Desc | Select -First 1
+# and NO freshness gate, so it returned the newest file in a directory nothing
+# had written to for four days. The launcher spawns `grepai watch` in
+# FOREGROUND with stdout redirected to grepai-launch.log; a foreground watcher
+# writes NO worktree log at all (only a `--background` daemon does), so on this
+# machine that glob can only ever return dead history. A stale log is worse
+# than an empty one: it makes a healthy watcher look broken and sends the
+# operator after a failure that is not happening.
+#
+# Preference order:
+#   1. a FRESH worktree log - a daemon started outside this launcher is still
+#      writing it, so it IS the live view
+#   2. otherwise the NEWER of the candidate and the launcher's own redirect log
+#      (our current run writes the redirect log, so it wins over dead history)
+#   3. the launcher's own redirect log when neither file exists
+#
+# grepai writes its file log at scan/checkpoint boundaries, not per write, so
+# "fresh" is minutes rather than seconds: the default 10-minute window matches
+# the readiness probe that gates the grepai launch (see the launcher's
+# `$_.LastWriteTime -gt (Get-Date).AddMinutes(-10)` readiness loop).
+function Resolve-GrepaiPaneLog {
+    param(
+        [string]$WorktreeLog,
+        [string]$LauncherLog,
+        [int]$FreshMinutes = 10,
+        [datetime]$Now = (Get-Date)
+    )
+
+    $cutoff = $Now.AddMinutes(-1 * [math]::Abs($FreshMinutes))
+
+    $wtTime = $null
+    if ($WorktreeLog -and (Test-Path -LiteralPath $WorktreeLog)) {
+        $wtTime = (Get-Item -LiteralPath $WorktreeLog).LastWriteTime
+    }
+    # A live external daemon is writing this one right now - always the truth.
+    if ($null -ne $wtTime -and $wtTime -gt $cutoff) { return $WorktreeLog }
+
+    $llTime = $null
+    if ($LauncherLog -and (Test-Path -LiteralPath $LauncherLog)) {
+        $llTime = (Get-Item -LiteralPath $LauncherLog).LastWriteTime
+    }
+    # Both are stale history: show the more recent one. The redirect log is the
+    # one THIS run wrote, so it normally wins.
+    if ($null -ne $wtTime -and ($null -eq $llTime -or $wtTime -gt $llTime)) { return $WorktreeLog }
+    if ($LauncherLog) { return $LauncherLog }
+    return $WorktreeLog
+}
+
+# ---------------------------------------------------------------------------
 # mcpw-ozm (2026-09-20): the grepai SPAWN-TIME lock gate.
 #
 # THE BUG: 92 "grepai (PID n) exited immediately after restart" flaps. The

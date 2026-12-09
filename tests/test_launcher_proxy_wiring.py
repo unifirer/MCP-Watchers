@@ -1,11 +1,11 @@
 # tests/test_launcher_proxy_wiring.py
 import pathlib, re, yaml
 
-import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 LAUNCHER = ROOT / "###1.watchers_for_memtrace_grepai_graphenium_graphify-rs_repowise.ps1"
 BRIDGE = ROOT / "dev_tools/gm-ollama-bridge.ps1"
+TOGGLE = ROOT / "dev_tools/gm-semantic-toggle.ps1"
 START = ROOT / "###2.llm_fallback_proxy.py"
 REPOWISE_CFG = ROOT / ".repowise/config.yaml"
 
@@ -45,17 +45,42 @@ def test_repowise_watch_wired_to_proxy():
         % (cfg.get("provider"), cfg.get("model"))
     )
 
-def test_bridge_upstream_points_to_proxy():
-    # This checkout never shipped dev_tools/gm-ollama-bridge.ps1 -- it is absent
-    # from git history entirely (git log --all -- <path> is empty), not deleted
-    # recently. Reading a file the checkout does not have says nothing about the
-    # launcher, so SKIP rather than fail: the sibling checkout J:\audio\VAD has a
-    # dev_tools tree this one lacks, and the two have drifted apart.
-    if not BRIDGE.exists():
-        pytest.skip("bridge not shipped by this checkout: %s" % BRIDGE)
+def test_bridge_upstream_points_to_local_ollama():
+    # The bridge is the LOCAL-model path: gm cannot use a local Ollama model
+    # directly (verified 2026-12-09 on gm 0.19.3: direct -> "Semantic: 0 nodes";
+    # via this bridge -> 5 nodes on a 2-file corpus). Its upstream must be the
+    # local Ollama server on 127.0.0.1:12134, not the remote fallback proxy at
+    # 11436 (that proxy has no local tier and does no response rewriting, and
+    # a restored bridge pointing there would silently serve remote models
+    # through a local-model name), and not the stale 13000 upstream.
+    assert BRIDGE.exists(), "dev_tools/gm-ollama-bridge.ps1 must ship with this checkout"
     src = _read(BRIDGE)
-    assert '127.0.0.1:11436' in src, "gm-ollama-bridge UPSTREAM must be 11436 (fallback proxy)"
+    assert 'UPSTREAM = "http://127.0.0.1:12134"' in src, "gm-ollama-bridge UPSTREAM must be local Ollama (12134)"
+    assert 'UPSTREAM = "http://127.0.0.1:11436"' not in src, "bridge must not point at the remote fallback proxy (11436)"
     assert '127.0.0.1:13000' not in src, "bridge still points at stale 13000"
+    assert 'def rewrite_response' in src, "bridge must keep gm schema rewriting for local models"
+    assert 'reqobj["temperature"] = 0' in src, "bridge must force deterministic local extraction"
+
+def test_launcher_and_toggle_route_local_model_through_bridge():
+    # The bridge is used ONLY when the semantic mode changes to "local".
+    # Neither the launcher daemon nor the manual toggle may send a local
+    # model straight to the remote proxy, and neither may start the bridge
+    # on the remote "on" route. MCPW_GM_LOCAL_MODEL only picks WHICH local
+    # model the bridge serves; it must never enable the route by itself.
+    # The remote default (mode "on", legacy truthy spellings, absent file)
+    # must stay on the 11436 Ember/Solar proxy path.
+    launcher = _read(LAUNCHER)
+    assert 'function Start-GmBridge' in launcher, "launcher must own the optional local bridge startup"
+    assert 'function Get-GmSemanticMode' in launcher, "launcher must read the semantic mode value"
+    assert "$semanticMode -eq 'local'" in launcher, "launcher must gate the local route on mode local"
+    assert 'if ($isLocalMode -and $semanticOn)' in launcher, "launcher must start the bridge only in local mode"
+    assert 'if ($semanticOn -and $localModel)' not in launcher, "env var alone must never enable the local route"
+    assert 'dev_tools\\gm-ollama-bridge.ps1' in launcher, 'launcher must spawn dev_tools/gm-ollama-bridge.ps1 for local builds'
+    toggle = _read(TOGGLE)
+    assert "'local'" in toggle, "toggle must accept the local semantic mode"
+    assert '$isLocalMode' in toggle, "toggle must gate the bridge on local mode"
+    assert 'if ($localModel) {' not in toggle, "toggle must not enable the bridge from the env var alone"
+    assert 'gm-ollama-bridge.ps1' in toggle, "toggle -Force must start the local bridge for local builds"
 
 def test_start_script_probes_canonical_port():
     src = _read(START)

@@ -48,7 +48,7 @@ def _reset_circuit(monkeypatch):
     monkeypatch.setattr(proxy, "_litellm_down_failures", 0)
 
 
-def test_tier1_nous_model_used_when_healthy(monkeypatch):
+def test_tier1_ember_first_when_healthy(monkeypatch):
     # Preserve TIERS order against watcher_allocator singleton contamination.
     monkeypatch.setattr(proxy.watcher_allocator, "get_candidate_order", lambda wid, candidates: list(candidates))
     calls = []
@@ -59,19 +59,18 @@ def test_tier1_nous_model_used_when_healthy(monkeypatch):
 
     monkeypatch.setattr(proxy, "_post_to_litellm", fake)
     upstream, status, data, watcher_id = proxy.route_chat_completions(b'{"model":"x","messages":[]}')
-    assert upstream.startswith("nous_")
-    assert upstream not in {"nous_hy3", "nous_longcat", "nous_ling_fin", "nous_ling_sante"}
-    assert calls[0] in {c["model"] for c in proxy.TIERS[0]}
+    assert upstream == "ember_1_1"
+    assert calls[0] == "meta-muse-ember-1-1"
 
 
-def test_falls_through_to_next_candidate_on_client_error(monkeypatch):
+def test_falls_through_solar_mini_when_ember_fails(monkeypatch):
     _fast_retry(monkeypatch)
     monkeypatch.setattr(random, "shuffle", lambda lst: None)
     # The watcher_allocator singleton retains lease state from prior tests in
     # full-suite mode; patch it to return candidates in TIERS order so this
     # test's assumption that TIERS[0][0] is tried first holds.
     monkeypatch.setattr(proxy.watcher_allocator, "get_candidate_order", lambda wid, candidates: list(candidates))
-    failed = "poolside/laguna-s-2.1:free"
+    failed = "meta-muse-ember-1-1"
     calls = []
 
     def fake(body):
@@ -86,10 +85,10 @@ def test_falls_through_to_next_candidate_on_client_error(monkeypatch):
     assert status == 200
     assert calls[0] == failed
     assert upstream in {c["label"] for c in proxy.TIERS[0]}
-    assert upstream != "nous_laguna-s"
+    assert upstream == "nous_solar_mini"
 
 
-def test_falls_through_tier2_ling_when_tier1_exhausts(monkeypatch):
+def test_falls_through_tier3_ling_when_tier1_exhausts(monkeypatch):
     _fast_retry(monkeypatch)
     monkeypatch.setattr(proxy.watcher_allocator, "get_candidate_order", lambda wid, candidates: list(candidates))
     calls = []
@@ -97,7 +96,7 @@ def test_falls_through_tier2_ling_when_tier1_exhausts(monkeypatch):
     def fake(body):
         model = json.loads(body.decode())["model"]
         calls.append(model)
-        if model in {c["model"] for c in proxy.TIERS[0]}:
+        if model in {c["model"] for c in proxy.TIERS[0]} | {c["model"] for c in proxy.TIERS[1]}:
             raise urllib.error.URLError("down")
         return _ok()
 
@@ -154,7 +153,7 @@ def test_x_upstream_header_returned_end_to_end(monkeypatch):
         )
         resp = conn.getresponse()
         assert resp.status == 200
-        assert resp.getheader("X-Upstream").startswith("nous_")
+        assert resp.getheader("X-Upstream").startswith(("ember_", "nous_"))
         assert resp.getheader("Content-Length") is not None
         resp.read()
     finally:
@@ -205,7 +204,7 @@ def test_circuit_resets_on_success(monkeypatch):
     monkeypatch.setattr(proxy, "_post_to_litellm", fake_success)
     upstream, status, data, watcher_id = proxy.route_chat_completions(b'{"model":"x","messages":[]}')
     assert status == 200
-    assert upstream.startswith("nous_")
+    assert upstream.startswith(("ember_", "nous_"))
     assert proxy._circuit_failures == 0
     assert proxy._litellm_down_failures == 0
 
@@ -228,7 +227,7 @@ def test_circuit_closes_after_cooldown(monkeypatch):
     monkeypatch.setattr(proxy, "_post_to_litellm", lambda body: _ok())
     upstream, status, data, watcher_id = proxy.route_chat_completions(b'{"model":"x","messages":[]}')
     assert status == 200
-    assert upstream.startswith("nous_")
+    assert upstream.startswith(("ember_", "nous_"))
 
 
 def test_health_endpoint_returns_200():
@@ -299,7 +298,7 @@ def test_expect_100_continue_is_acked(monkeypatch):
                     break
                 response += chunk
             assert b"HTTP/1.1 200" in response, response
-            assert b"X-Upstream: nous_" in response, response
+            assert b"X-Upstream: " in response and (b"ember_" in response or b"nous_" in response), response
     finally:
         httpd.shutdown()
         httpd.server_close()
@@ -402,6 +401,24 @@ def test_full_tier_exhaustion_increments_global_circuit(monkeypatch):
     outcome = proxy.route_chat_completions(json.dumps({"model": "m-a"}).encode(), {})
     assert outcome[1] == 502
     assert proxy._circuit_failures == 1
+
+
+def test_litellm_master_key_sent_as_authorization(monkeypatch):
+    seen = {}
+    orig_urlopen = proxy.urllib.request.urlopen
+    class _Resp:
+        status = 200
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def read(self): return b"{}"
+    def fake_urlopen(req, timeout=None):
+        seen["auth"] = req.get_header("Authorization")
+        return _Resp()
+    monkeypatch.setattr(proxy, "LITELM_API_KEY", "sk-test-master")
+    monkeypatch.setattr(proxy.urllib.request, "urlopen", fake_urlopen)
+    status, data = proxy._post_to_litellm(b"{}")
+    assert status == 200
+    assert seen["auth"] == "Bearer sk-test-master"
 
 
 def test_bad_numeric_env_does_not_crash_import():

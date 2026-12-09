@@ -45,8 +45,17 @@ Describe 'gm semantic build inline live daemon' {
         # launch. This guard fails if a startup `Invoke-GmSemanticBuild -Mode "full"`
         # call is ever re-added.
         $c | Should Not Match 'Invoke-GmSemanticBuild -Mode "full"'
-        # Cloud-only: no local Ollama bridge / fallback proxy wiring.
-        $c | Should Not Match 'function Start-GmBridge'
+        # Remote default stays cloud-only (no unconditional bridge spawn);
+        # the local-model bridge is gated on the mode value "local" (the
+        # MCPW_GM_LOCAL_MODEL env var only picks the model) and asserted
+        # in the dedicated local-route case below. Still no direct proxy
+        # starter: Ensure-LlmProxyRunning owns the remote proxy lifecycle.
+        $c | Should Match 'function Start-GmBridge'
+        $c | Should Match 'MCPW_GM_LOCAL_MODEL'
+        $c | Should Match 'function Get-GmSemanticMode'
+        $c | Should Match '\$semanticMode -eq .local.'
+        $c | Should Match 'if \(\$isLocalMode -and \$semanticOn\)'
+        $c | Should Not Match 'if \(\$semanticOn -and \$localModel\)'
         $c | Should Not Match 'function Start-LlmFallbackProxy'
     }
 
@@ -64,7 +73,7 @@ Describe 'gm semantic build inline live daemon' {
         $code = $c -replace '(?m)#.*$', ''
         # The gate: no proxy, no LLM enrichment.
         $c | Should Match 'function Test-LlmProxyReady'
-        $c | Should Match 'if \(\$semanticOn -and -not \(Test-LlmProxyReady\)\)'
+        $c | Should Match 'elseif \(\$semanticOn -and -not \(Test-LlmProxyReady\)\)'
         # The target: the LOCAL proxy, port env-driven with a 11436 default.
         $code | Should Match '\$proxyPort = if \(\$env:LLM_PROXY_PORT\)'
         $code | Should Match '\$proxyBase = "http://127\.0\.0\.1:\$proxyPort/v1"'
@@ -117,6 +126,8 @@ function Test-LlmProxyReady { return `$false }
 # build now proceeds all the way to spawning gm. Stub the spawn too, so this case
 # still measures graceful degradation rather than a missing-binary failure.
 function Test-GmSemanticEnabled { return `$false }
+function Get-GmSemanticMode { return 'off' }
+function Start-GmBridge { return $true }
 function Start-Process {
     [CmdletBinding()]
     param(`$FilePath, `$ArgumentList, `$WorkingDirectory, `$WindowStyle,

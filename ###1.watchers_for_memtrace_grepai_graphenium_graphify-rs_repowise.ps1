@@ -2671,9 +2671,14 @@ if ($repowiseExe) {
 # <<<<< mcpw-a0g repowise dependency guard (end) <<<<<
 
 # --- Graphenium live rebuild (inline, file-change driven `gm run`) ----------
-# The gm <-> Ollama bridge and the one-time `gm run` semantic build used to live
-# inline here, then moved to ###5, and (2026-08-27) consolidated back inline as a
-# LIVE daemon (see Invoke-GmSemanticBuild + the file-change trigger below). It is
+# The gm <-> Ollama bridge (`dev_tools\gm-ollama-bridge.ps1`) is an OPTIONAL
+# local-model path: the one-time semantic build used to live inline here, then
+# moved to ###5, and (2026-08-27) consolidated back inline as a LIVE daemon
+# (see Invoke-GmSemanticBuild + the file-change trigger below). The default
+# path talks to the remote fallback proxy (11436); when MCPW_GM_LOCAL_MODEL is
+# set, Invoke-GmSemanticBuild instead spawns the bridge and talks to it, so a
+# local Ollama model (qwen2.5:7b) gets the response rewriting gm's strict
+# parser needs. Without the bridge a local model returns "0 semantic nodes"
 # now a FULL AST-only rebuild: gm 0.19.3's incremental modes (`gm watch`,
 # `gm run . --update`) replace graph.json with only the changed files' nodes.
 
@@ -2871,13 +2876,57 @@ function Test-LlmProxyReady {
     }
 }
 
+# Optional LOCAL-model gm path. Only the mode value "local" enables it (see
+# Get-GmSemanticMode below); the semantic build must then NOT talk to the
+# remote fallback proxy:
+# that proxy has no local tier and does no response rewriting, and gm 0.19.3
+# drops a local model's loosely-formatted semantic reply entirely (verified
+# 2026-12-09: direct gm -> local qwen2.5:7b on a 2-file corpus reported
+# "Semantic: 0 nodes"; the same run through dev_tools\gm-ollama-bridge.ps1
+# reported 5 nodes). The bridge listens on GM_BRIDGE_PORT (default 13001),
+# rewrites bare /v1 posts, caps completion tokens, forces temperature 0 and
+# rewrites the reply into gm's exact schema, then forwards to local Ollama.
+# Every other mode (including unset) keeps the remote Ember/Solar behaviour
+# and never starts the bridge.
+function Test-GmBridgeReady {
+    param([int]$Port = 13001)
+    try {
+        $sock = $null
+        try {
+            $sock = New-Object System.Net.Sockets.TcpClient
+            $iar = $sock.BeginConnect("127.0.0.1", $Port, $null, $null)
+            if ($iar.AsyncWaitHandle.WaitOne(1000) -and $sock.Connected) { $sock.EndConnect($iar); return $true }
+            return $false
+        } finally { if ($sock) { try { $sock.Close() } catch {} } }
+    } catch { return $false }
+}
+function Start-GmBridge {
+    param([int]$Port = 13001, [string]$Model = "qwen2.5:7b")
+    $bridge = Join-Path $scriptDir "dev_tools\gm-ollama-bridge.ps1"
+    if (-not (Test-Path -LiteralPath $bridge)) {
+        Write-Warning "[gm-semantic] local bridge script missing: $bridge"
+        return $null
+    }
+    if (Test-GmBridgeReady -Port $Port) { return $true }
+    $bridgeLog = Join-Path $logsDir "gm-ollama-bridge.log"
+    try { New-Item -ItemType Directory -Path (Split-Path $bridgeLog) -Force | Out-Null } catch {}
+    $proc = Start-Process -FilePath "powershell.exe" -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $bridge, "-Port", [string]$Port, "-Model", $Model) -WorkingDirectory $scriptDir -WindowStyle Hidden -RedirectStandardError $bridgeLog -PassThru
+    $deadline = (Get-Date).AddSeconds(15)
+    while ((Get-Date) -lt $deadline) {
+        if (Test-GmBridgeReady -Port $Port) { return $proc }
+        Start-Sleep -Milliseconds 500
+    }
+    Write-Warning "[gm-semantic] local bridge did not listen on :$Port within 15s (log: $bridgeLog)."
+    return $null
+}
+
 # --- Graphenium semantic mode: LIVE toggle (bead mcpw-b81.1) ----------------
 # Decides whether the gm rebuild asks for LLM semantic enrichment. This is a
 # SWITCH, not a constant: the value is read from a per-repo state file that can
 # be flipped while the launcher is running, so no restart is needed.
 #
-# FILE: <repo>\.mcpw-provision\gm-semantic.mode, containing "on" or "off".
-# Why that path:
+# FILE: <repo>\.mcpw-provision\gm-semantic.mode, containing "off", "on" or
+# "local". Why that path:
 #   - graphenium-out\ is UNSAFE: gm cleans that directory on every run (see the
 #     "Two builds race on the graphenium-out/ cleanup" note on the build mutex
 #     below), so a control file there can be deleted out from under the daemon.
@@ -2888,7 +2937,13 @@ function Test-LlmProxyReady {
 #     triggers a rebuild storm.
 # ABSENT FILE (and anything unparseable) means OFF, so an operator who never
 # touches the switch keeps today's zero-token AST-only behaviour byte-for-byte.
+# "on" is the REMOTE default (Ember 1.1 -> Solar Mini 4.5 via the 11436 proxy).
+# "local" is the ONLY value that routes through dev_tools\gm-ollama-bridge.ps1
+# to a local Ollama model; switching the mode to "local" is what enables the
+# bridge, and switching back to "on" leaves it unused again.
 # Env MCPW_GM_SEMANTIC supplies the launch default when the file is absent.
+# Env MCPW_GM_LOCAL_MODEL only overrides WHICH local model the bridge serves;
+# it never enables the local route by itself.
 # This function NEVER throws: a missing, locked or garbage file is a normal OFF.
 # Standalone (like Test-LlmProxyReady) so tests can stub it.
 function Test-GmSemanticEnabled {
@@ -2904,9 +2959,30 @@ function Test-GmSemanticEnabled {
     }
     if (($null -eq $raw) -or ([string]::IsNullOrWhiteSpace([string]$raw))) {
         # No file (or unreadable): fall back to the env launch default.
-        return ($env:MCPW_GM_SEMANTIC -match '^(?i)(1|true|yes|on|enabled)$')
+        return ($env:MCPW_GM_SEMANTIC -match '^(?i)(1|true|yes|on|enabled|local)$')
     }
-    return (([string]$raw).Trim() -match '^(?i)(1|true|yes|on|enabled)$')
+    return (([string]$raw).Trim() -match '^(?i)(1|true|yes|on|enabled|local)$')
+}
+function Get-GmSemanticMode {
+    param([string]$RepoRoot = "")
+    # Returns "off", "on" (remote) or "local". Default/absent/garbage is "off";
+    # the legacy truthy spellings (1/true/yes/enabled) mean remote "on".
+    $raw = $null
+    if ($RepoRoot) {
+        $modeFile = Join-Path $RepoRoot ".mcpw-provision\gm-semantic.mode"
+        try {
+            if (Test-Path -LiteralPath $modeFile) {
+                $raw = Get-Content -LiteralPath $modeFile -TotalCount 1 -ErrorAction Stop
+            }
+        } catch { $raw = $null }
+    }
+    if (($null -eq $raw) -or ([string]::IsNullOrWhiteSpace([string]$raw))) {
+        $raw = $env:MCPW_GM_SEMANTIC
+    }
+    $text = ([string]$raw).Trim().ToLowerInvariant()
+    if ($text -eq 'local') { return 'local' }
+    if ($text -match '^(1|true|yes|on|enabled)$') { return 'on' }
+    return 'off'
 }
 
 # --- Codegraph launch resolution ------------------------------------------
@@ -3084,6 +3160,18 @@ function Invoke-GmSemanticBuild {
     # switch while the launcher runs takes effect from the next rebuild onward,
     # with no restart. Default (no mode file) is OFF = AST-only, unchanged.
     $semanticOn = Test-GmSemanticEnabled -RepoRoot $BuildDir
+    $semanticMode = Get-GmSemanticMode -RepoRoot $BuildDir
+    # Local route is enabled ONLY by the mode value "local". The env var
+    # MCPW_GM_LOCAL_MODEL merely overrides which local model the bridge
+    # serves (default qwen2.5:7b) and never enables the route by itself.
+    # Mode "on" (and the unset legacy default) stays on the remote
+    # Ember 1.1 -> Solar Mini 4.5 chain via the 11436 fallback proxy, so
+    # remote models remain the default and the bridge stays unused.
+    $isLocalMode = ($semanticMode -eq 'local')
+    $localModel = if ($isLocalMode) {
+        if ($env:MCPW_GM_LOCAL_MODEL) { [string]$env:MCPW_GM_LOCAL_MODEL } else { "qwen2.5:7b" }
+    } else { "" }
+    $bridgePort = if ($env:GM_BRIDGE_PORT) { [int]$env:GM_BRIDGE_PORT } else { 13001 }
     # Degrade gracefully when there is nothing to do. The semantic build uses
     # ONLY the local LLM fallback proxy (11436); NOUS_API_KEY is no longer
     # consulted - the proxy owns all key rotation. An unreachable proxy must
@@ -3096,7 +3184,13 @@ function Invoke-GmSemanticBuild {
     # Gating it on the proxy anyway (the pre-b81 behaviour) meant a downed proxy
     # silently cost the operator the structural graph too, which is the bug this
     # change fixes: AST-only rebuilds now keep running with the proxy down.
-    if ($semanticOn -and -not (Test-LlmProxyReady)) {
+    if ($isLocalMode -and $semanticOn) {
+        $bridgeStarted = Start-GmBridge -Port $bridgePort -Model $localModel
+        if (-not $bridgeStarted) {
+            Write-Host "[gm-semantic] local bridge not ready on :$bridgePort - skipping semantic build (graphenium stays AST-only)."
+            return
+        }
+    } elseif ($semanticOn -and -not (Test-LlmProxyReady)) {
         Write-Host "[gm-semantic] fallback proxy not reachable - skipping semantic build (graphenium stays AST-only)."
         if ($State -and -not $State.PopupShown) {
             $State.PopupShown = $true
@@ -3141,10 +3235,18 @@ function Invoke-GmSemanticBuild {
         # NEW: canonical proxy base (env-driven, defaults to 11436 as Task 2 defines)
         # The fallback proxy is OpenAI-compatible at /v1/chat/completions, so gm
         # can talk to it exactly as it talked to Nous - only the host changes.
+        # Local route: ONLY mode "local" talks to the bridge (GM_BRIDGE_PORT,
+        # default 13001) with the bare /v1 base the bridge rewrites to
+        # /v1/chat/completions against local Ollama. Every other mode keeps
+        # the remote proxy base below (Ember 1.1 -> Solar Mini 4.5).
         # wiring test anchor: function Invoke-GmSemanticBuild --api-base http://127.0.0.1:11436/v1 (keeps 3000-char window valid)
         $proxyPort = if ($env:LLM_PROXY_PORT) { $env:LLM_PROXY_PORT } else { "11436" }
         $proxyBase = "http://127.0.0.1:$proxyPort/v1"
         $proxyModel = if ($env:LLM_PROXY_MODEL) { $env:LLM_PROXY_MODEL } else { "nous-proxy" }
+        if ($localModel) {
+            $proxyBase = "http://127.0.0.1:$bridgePort/v1"
+            $proxyModel = $localModel
+        }
         # VAD-v14z.1: never place the proxy key on the process command line
         # (Win32_Process.CommandLine is world-readable). gm's key flag would
         # expose LLM_PROXY_API_KEY to any local user, so satisfy gm's key gate
@@ -3156,6 +3258,7 @@ function Invoke-GmSemanticBuild {
         # base + model).
         # LiteLLM handles real key rotation. Set LLM_PROXY_API_KEY to supply a key.
         $proxyKey = $env:LLM_PROXY_API_KEY
+        if ($localModel -and -not $proxyKey) { $proxyKey = "ollama-local" }
         # Mode is logged so gm.log and the graphenium pane self-describe which
         # path ran. The key is never logged: $proxyBase carries host:port only.
         $modeLabel = if ($semanticOn) { "ON (LLM enrichment via $proxyBase, model $proxyModel)" } else { "OFF (AST-only)" }

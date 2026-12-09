@@ -7,12 +7,20 @@ rotation, load-balancing and the upstream API call; this proxy owns only the
 tier ordering and the fallthrough.
 
 Tiers (in order, printed at startup):
-  1. Nous general: poolside/laguna-s-2.1:free, poolside/laguna-xs-2.1:free,
+  1. openrouter meta/muse-ember-1.1:free, then nous upstage/solar-mini-4-5:free
+  2. Nous general: poolside/laguna-s-2.1:free, poolside/laguna-xs-2.1:free,
      stepfun/step-3.7-flash:free, upstage/solar-pro4:free
-  2. Nous ling: inclusionai/ling-3.0-flash-fin:free,
+  3. Nous ling: inclusionai/ling-3.0-flash-fin:free,
      inclusionai/ling-3.0-flash-sante:free
-  3. openrouter nex-agi/nex-n2.5-pro:free
-  4. openrouter dots-studio/dots-3-note-preview:free
+  4. openrouter nex-agi/nex-n2.5-pro:free
+  5. openrouter dots-studio/dots-3-note-preview:free
+
+Tier 1 is the operator-requested ember 1.1 -> solar mini 4.5 chain (keys in
+Jcode: provider-openrouter-free.env for tier 1, then
+provider-nous-research.env for solar mini 4.5), copied into LiteLLM's config
+as the `meta-muse-ember-1-1` and `nous-solar-mini-4-5-pool` model_list
+entries. The older Nous tiers stay behind them as last-resort fallbacks so a
+new-model outage degrades instead of failing the build outright.
 
 Each candidate is forwarded to LiteLLM as `model=<name>`. On 429/5xx the
 proxy retries the candidate with backoff; on exhaustion it moves to the next
@@ -76,6 +84,12 @@ def _env_float(name: str, default: float) -> float:
 
 
 LITELM_BASE = os.environ.get("LITELM_BASE_URL", "http://127.0.0.1:4000").rstrip("/")
+# Master's key for the local LiteLLM proxy. Current LiteLLM refuses to start
+# with no master key, and rejects unauthenticated chat calls with 401, so the
+# proxy must present one. Read from the environment (the launcher supervisor
+# sets LITELLM_MASTER_KEY / LITELLM_API_KEY for its LiteLLM child); empty
+# means no header is sent, matching the old unauthenticated LiteLLM builds.
+LITELM_API_KEY = os.environ.get("LITELLM_MASTER_KEY") or os.environ.get("LITELLM_API_KEY") or ""
 PORT = _env_int("LLM_PROXY_PORT", 11436)
 TIMEOUT = _env_int("LLM_PROXY_TIMEOUT", 120)
 
@@ -277,27 +291,37 @@ _circuit_reason = "all_models_down"
 _LITELLM_CONN_FAILED = object()
 
 TIERS = [
-    # Tier 1: Nous general models (tried in listed order).
+    # Tier 1: graphenium semantic feature (operator request 2026-12-09): ember
+    # 1.1 first, solar mini 4.5 second. Both keys live in Jcode
+    # (~/.jcode/config.toml providers openrouter-free / nous-research) and are
+    # registered in LiteLLM as meta-muse-ember-1-1 / nous-solar-mini-4-5-pool.
+    # Ember provider (OpenRouter) serves it under the same model id Jcode
+    # uses, so the LiteLLM model_name equals the upstream id.
+    [
+        {"model": "meta-muse-ember-1-1", "label": "ember_1_1"},
+        {"model": "nous-solar-mini-4-5-pool", "label": "nous_solar_mini"},
+    ],
+    # Tier 2: Nous general models (tried in listed order).
     [
         {"model": "poolside/laguna-s-2.1:free", "label": "nous_laguna-s"},
         {"model": "poolside/laguna-xs-2.1:free", "label": "nous_laguna-xs"},
         {"model": "stepfun/step-3.7-flash:free", "label": "nous_step"},
         {"model": "upstage/solar-pro4:free", "label": "nous_solar"},
     ],
-    # Tier 2: Nous ling models (registered model_name entries in litellm config;
-    # vad-hes 2026-09-13: aligned with the live config's inclusionai names -
+    # Tier 3: Nous ling models (registered model_name entries in litellm config;
+    # vad-hes 2026-09-13: aligned with the live config inclusionai names -
     # the old nous-ling-*-pool names were never/are no longer registered, so
     # litellm could not route them).
     [
         {"model": "inclusionai/ling-3.0-flash-fin:free", "label": "nous_ling_fin"},
         {"model": "inclusionai/ling-3.0-flash-sante:free", "label": "nous_ling_sante"},
     ],
-    # Tiers 3-4: registered fallbacks (vad-hes 2026-09-13: replaced the
+    # Tiers 4-5: registered fallbacks (vad-hes 2026-09-13: replaced the
     # unregistered opencode zen models with live-config model_names so every
     # tier is actually routable).
     [{"model": "nex-agi/nex-n2.5-pro:free", "label": "nex_n25_pro"}],
     [{"model": "dots-studio/dots-3-note-preview:free", "label": "dots_3_note"}],
-    # mcpw-01k 2026-09-20: a 5th tier (`deepseek-v4.1-flash`) was removed. It
+    # mcpw-01k 2026-09-20: a 6th tier (deepseek-v4.1-flash) was removed. It
     # sent an alias litellm never registered (the 7 config entries carrying
     # that model are registered as model_name: inferx-pool), so the last-resort
     # tier could never route and only ever burned the latency budget. Removed
@@ -363,6 +387,8 @@ def _reset_circuit() -> None:
 def _post_to_litellm(body: bytes) -> tuple[int, bytes]:
     url = LITELM_BASE + "/v1/chat/completions"
     headers = {"Content-Type": "application/json", "User-Agent": "Mozilla/5.0"}
+    if LITELM_API_KEY:
+        headers["Authorization"] = "Bearer " + LITELM_API_KEY
     req = urllib.request.Request(url, data=body, headers=headers, method="POST")
     with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
         return resp.status, resp.read()

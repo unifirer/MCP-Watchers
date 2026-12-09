@@ -79,7 +79,7 @@ def test_graceful_model_sharing_when_models_fail():
     watchers = ["w1", "w2", "w3", "w4", "w5"]
 
     # Mark all models except 2 as failed/unhealthy
-    surviving = ["nous_laguna-s", "nous_laguna-xs"]
+    surviving = ["ember_1_1", "nous_solar_mini"]
     for c in ALL_CANDIDATES:
         if c["label"] not in surviving:
             model_health.record_failure(c["label"])

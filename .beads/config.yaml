@@ -71,7 +71,6 @@ issue-prefix: mw
 # Secret keys (stored in this file but prefer env vars to avoid git exposure):
 # - linear.api_key  → use LINEAR_API_KEY env var instead
 # - github.token    → use GITHUB_TOKEN env var instead
-
 sync.remote: "https://doltremoteapi.dolthub.com/uno/mcp-watchers"
 issue_prefix: mw
 dolt.auto-start: false
@@ -80,7 +79,7 @@ dolt:
   shared-server: false
 export.auto: false
 backup.enabled: false
-gc.endpoint_origin: managed_city
-gc.endpoint_status: verified
 dolt.mode: server
-types.custom: molecule,convoy,message,event,gate,merge-request,agent,role,rig,session,spec,convergence,step,startup-health-episode,op
+types.custom: molecule,convoy,message,event,gate,merge-request,agent,role,rig,session,spec,convergence,step,startup-health-episode,op,stalled-bead-episode
+gc.endpoint_origin: inherited_city
+gc.endpoint_status: verified

@@ -1,6 +1,7 @@
 # tests/launcher_repowise_wiring.tests.ps1
 # Pester 3.4.0 idiom. Run:
 #   powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests/launcher_repowise_wiring.tests.ps1
+Import-Module Pester -RequiredVersion 3.4.0 -Force -ErrorAction Stop
 # Source-wiring assertions that the repowise pane now (a) carries -RepoRoot so
 # the resolver has a repo to diff, and (b) the tailer calls Show-ChangedFiles
 # label-aware (unconditionally) instead of the old graphify-rs-only branch.

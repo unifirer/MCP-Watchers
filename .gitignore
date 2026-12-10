@@ -74,6 +74,8 @@ hooks/
 # message drafts, redirect captures, and editor backups never belong at root.
 /_*
 /temp-mcpw-*.txt
+/temp_*.txt
+/temp-m
 /*.bak*
 /@tasks.txt
 /data/

@@ -52,6 +52,17 @@ BeforeAll {
         }
         return $candidate
     }
+
+    # A log file with a CONTROLLED LastWriteTime, so freshness is decided by the
+    # test rather than by the wall clock. Defined at file scope on purpose:
+    # Pester 6 does not expose a function declared inside BeforeEach to It.
+    function New-ProbeLog {
+        param([string]$Name, [int]$AgeMinutes)
+        $p = Join-Path $script:LogDir $Name
+        Set-Content -LiteralPath $p -Value "line for $Name" -Encoding ASCII
+        (Get-Item -LiteralPath $p).LastWriteTime = $script:Fixed.AddMinutes(-1 * $AgeMinutes)
+        return $p
+    }
 }
 
 AfterAll {
@@ -186,5 +197,83 @@ Describe 'Test-GrepaiLockStale drift guard (mcpw-0zj)' {
         $sharedBody | Should -Not -BeNullOrEmpty
         $paneBody   | Should -Not -BeNullOrEmpty
         $paneBody   | Should -BeExactly $sharedBody
+    }
+}
+
+Describe 'Resolve-GrepaiPaneLog (pane tailed a stale worktree log)' {
+    # The 2026-09-24 symptom: the grepai pane opened on 2026-09-20 lines - 154
+    # "context canceled" index failures from a teardown - while grepai was
+    # healthy. The pane path came from a worktree-log glob with no freshness
+    # gate, and a FOREGROUND `grepai watch` never writes a worktree log, so the
+    # glob could only return dead history. These cases pin the preference order.
+
+    BeforeEach {
+        $script:LogDir = Join-Path $script:ProbeDir "logs-$([guid]::NewGuid().ToString('N').Substring(0,6))"
+        New-Item -ItemType Directory -Path $script:LogDir -Force | Out-Null
+        $script:Fixed = Get-Date '2026-09-24T11:00:00'
+    }
+
+    It 'tails a FRESH worktree log - a live external daemon is writing it' {
+        $wt = New-ProbeLog -Name 'grepai-worktree-aaa.log' -AgeMinutes 2
+        $ll = New-ProbeLog -Name 'grepai-launch.log' -AgeMinutes 2
+        Resolve-GrepaiPaneLog -WorktreeLog $wt -LauncherLog $ll -Now $script:Fixed | Should -Be $wt
+    }
+
+    It 'falls back to the launcher redirect log when the worktree log is STALE' {
+        # This is the reported bug: the worktree log is four days old and the
+        # launcher's own redirect log is current, so the pane must show ours.
+        $wt = New-ProbeLog -Name 'grepai-worktree-0882dce4c425.log' -AgeMinutes (4 * 24 * 60)
+        $ll = New-ProbeLog -Name 'grepai-launch.log' -AgeMinutes 3
+        Resolve-GrepaiPaneLog -WorktreeLog $wt -LauncherLog $ll -Now $script:Fixed | Should -Be $ll
+    }
+
+    It 'shows the NEWER file when both are stale history' {
+        $wt = New-ProbeLog -Name 'grepai-worktree-bbb.log' -AgeMinutes 600
+        $ll = New-ProbeLog -Name 'grepai-launch.log' -AgeMinutes 300
+        Resolve-GrepaiPaneLog -WorktreeLog $wt -LauncherLog $ll -Now $script:Fixed | Should -Be $ll
+    }
+
+    It 'still prefers a stale worktree log when it is newer than our own log' {
+        $wt = New-ProbeLog -Name 'grepai-worktree-ccc.log' -AgeMinutes 300
+        $ll = New-ProbeLog -Name 'grepai-launch.log' -AgeMinutes 600
+        Resolve-GrepaiPaneLog -WorktreeLog $wt -LauncherLog $ll -Now $script:Fixed | Should -Be $wt
+    }
+
+    It 'honours the freshness window' {
+        $wt = New-ProbeLog -Name 'grepai-worktree-ddd.log' -AgeMinutes 30
+        $ll = New-ProbeLog -Name 'grepai-launch.log' -AgeMinutes 5
+        # 30 minutes old is stale at the default 10, live at a 60-minute window.
+        Resolve-GrepaiPaneLog -WorktreeLog $wt -LauncherLog $ll -Now $script:Fixed | Should -Be $ll
+        Resolve-GrepaiPaneLog -WorktreeLog $wt -LauncherLog $ll -FreshMinutes 60 -Now $script:Fixed | Should -Be $wt
+    }
+
+    It 'returns the launcher log when the worktree candidate is missing' {
+        $missing = Join-Path $script:LogDir 'grepai-worktree-gone.log'
+        $ll = New-ProbeLog -Name 'grepai-launch.log' -AgeMinutes 1
+        Resolve-GrepaiPaneLog -WorktreeLog $missing -LauncherLog $ll -Now $script:Fixed | Should -Be $ll
+    }
+
+    It 'keeps the worktree log when there is no launcher log to fall back to' {
+        $wt = New-ProbeLog -Name 'grepai-worktree-eee.log' -AgeMinutes 600
+        $missing = Join-Path $script:LogDir 'no-such-launch.log'
+        Resolve-GrepaiPaneLog -WorktreeLog $wt -LauncherLog $missing -Now $script:Fixed | Should -Be $wt
+    }
+
+    It 'returns the launcher log when nothing exists at all' {
+        $missingWt = Join-Path $script:LogDir 'no-worktree.log'
+        $missingLl = Join-Path $script:LogDir 'no-launch.log'
+        Resolve-GrepaiPaneLog -WorktreeLog $missingWt -LauncherLog $missingLl -Now $script:Fixed | Should -Be $missingLl
+    }
+
+    It 'the launcher gates the pane log through the helper' {
+        # The helper only helps if the launcher calls it BEFORE building the
+        # grepai pane - otherwise the stale path reaches the pane unchanged.
+        $launcherPath = Join-Path $PSScriptRoot '..\###1.watchers_for_memtrace_grepai_graphenium_graphify-rs_repowise.ps1'
+        $src = Get-Content -LiteralPath $launcherPath -Raw
+        $gateIdx = $src.IndexOf('Resolve-GrepaiPaneLog -WorktreeLog')
+        $paneIdx = $src.IndexOf('New-WatcherPaneScript -Label "grepai"')
+        $gateIdx | Should -BeGreaterThan -1
+        $paneIdx | Should -BeGreaterThan -1
+        $gateIdx | Should -BeLessThan $paneIdx
     }
 }

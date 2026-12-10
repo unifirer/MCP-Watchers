@@ -13,16 +13,20 @@ Describe 'fallback proxy wiring' {
         # function head - past this 3000-char window - so the raw-source match
         # could only ever hit that comment (it re-anchored on the comment's own
         # "function Invoke-GmSemanticBuild" text, 32 chars before its --api-base).
-        # Comment-stripped, the real `--api-base` sits ~2796 chars in: inside the
+        # Comment-stripped, the real `--api-base` sat ~2796 chars in: inside the
         # window again, and the comment can no longer satisfy the check.
+        # 2026-12-10: the local-bridge branch (Start-GmBridge gate + base/model
+        # switch) pushed it to ~3739 chars, past the 3000 window again. Widen
+        # to 6000 and update the anchor comment in the launcher to match, so
+        # the window tracks the function instead of silently expiring.
         $code = $c -replace '(?m)#.*$', ''
-        ($code | Select-String -Pattern 'function Invoke-GmSemanticBuild[\s\S]{0,3000}--api-base' -AllMatches).Matches.Count | Should BeGreaterThan 0
+        ($code | Select-String -Pattern 'function Invoke-GmSemanticBuild[\s\S]{0,6000}--api-base' -AllMatches).Matches.Count | Should BeGreaterThan 0
         # ...and that api-base resolves to the LOCAL proxy: 127.0.0.1, env-driven
         # port, default 11436 (the trailing comment that used to carry these two
         # literals is stripped, so assert the real code that builds them).
         $code | Should Match ([regex]::Escape('$proxyBase = "http://127.0.0.1:$proxyPort/v1"'))
         $code | Should Match '"11436"'
-        $block = [regex]::Match($code, 'function Invoke-GmSemanticBuild[\s\S]{0,4000}?\$runArgs\s*=\s*@\([^)]*\)')
+        $block = [regex]::Match($code, 'function Invoke-GmSemanticBuild[\s\S]{0,8000}?\$runArgs\s*=\s*@\([^)]*\)')
         $block.Success | Should Be $true
         $block.Value | Should Not Match 'NOUS_BASE_URL'
     }

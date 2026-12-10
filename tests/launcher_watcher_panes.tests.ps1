@@ -1,6 +1,7 @@
 # tests/launcher_watcher_panes.tests.ps1
 # Pester 3.4.0 team idiom. Run via:
 #   powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests/launcher_watcher_panes.tests.ps1
+Import-Module Pester -RequiredVersion 3.4.0 -Force -ErrorAction Stop
 # Proves the 4x2 pane grid created by
 # "###1.watchers_for_memtrace_grepai_graphenium_graphify-rs_repowise.ps1" shows
 # info for all five pane-backed watchers (grepai, graphenium, graphify-rs,

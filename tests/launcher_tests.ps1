@@ -565,6 +565,16 @@ public class Win32Placement {
     $visBeforeHwnds = Get-CascadiaHwnds
 
     if (Test-Path -LiteralPath $paneModulePath) { . $paneModulePath }
+    # The extracted pane block ends with the launcher's `catch` that warns and
+    # sets $wtOk=$false, and then the launcher falls into `if (-not $wtOk) {
+    # ... while ($true) { ... Start-Sleep ... } }` combined-view loop. That
+    # loop is INSIDE the extracted block when the wt spawn threw (observed
+    # 2026-12-10: ArgumentList null-element validation failure sent the suite
+    # into the infinite fallback and it hung until killed). Truncate the
+    # block at the fallback marker so a failed spawn surfaces as $wtOk=$false
+    # (asserted below) instead of an unbounded interactive loop.
+    $fallbackIdx = $paneBlock.IndexOf('if (-not $wtOk) {')
+    if ($fallbackIdx -gt 0) { $paneBlock = $paneBlock.Substring(0, $fallbackIdx) }
     Invoke-Expression $paneBlock
     # Final minimize: wt's pane-splitting calls may have restored the window
     # to normal after the per-step hides inside Build-GridStep. This ensures the

@@ -33,6 +33,7 @@ function Get-LauncherFunction([string]$src, [string]$name) {
 }
 
 $fnMode  = Get-LauncherFunction $launcherSrc 'Test-GmSemanticEnabled'
+$fnGetMode = Get-LauncherFunction $launcherSrc 'Get-GmSemanticMode'
 $fnBuild = Get-LauncherFunction $launcherSrc 'Invoke-GmSemanticBuild'
 
 # ---------------------------------------------------------------------------
@@ -65,7 +66,9 @@ $r = '__REPO__'
 $gmRunLog = Join-Path $r 'run.log'
 function Get-Command { param($Name) if ($Name -eq 'gm.exe') { return [pscustomobject]@{ Source = 'stub-gm' } } ; return $null }
 function Test-LlmProxyReady { __PROBE__ }
+function Start-GmBridge { param($Port, $Model) return $true }
 __FNMODE__
+__FNGETMODE__
 __FNBUILD__
 function Start-Process {
     [CmdletBinding()]
@@ -85,14 +88,15 @@ if ($threw) { Write-Output ("RESULT: THREW " + $threw) }
 elseif (Test-Path -LiteralPath '__ARGV__') { Write-Output ("RESULT: BUILT " + (Get-Content -LiteralPath '__ARGV__' -Raw)) }
 else { Write-Output "RESULT: SKIPPED" }
 '@
-    if ($fnMode -eq '' -or $fnBuild -eq '') {
-        return [pscustomobject]@{ Built = $false; Argv = ''; Threw = 'LAUNCHER MISSING Test-GmSemanticEnabled / Invoke-GmSemanticBuild'; ExitCode = -1; StdErr = '' }
+    if ($fnMode -eq '' -or $fnBuild -eq '' -or $fnGetMode -eq '') {
+        return [pscustomobject]@{ Built = $false; Argv = ''; Threw = 'LAUNCHER MISSING Test-GmSemanticEnabled / Get-GmSemanticMode / Invoke-GmSemanticBuild'; ExitCode = -1; StdErr = '' }
     }
     $harness = $harness.Replace('__REPO__', $tmp)
     $harness = $harness.Replace('__ARGV__', $argvFile)
     $harness = $harness.Replace('__KEY__',  [string]$BuildKey)
     $harness = $harness.Replace('__PROBE__', $(if ($ProxyUp) { 'return $true' } else { 'return $false' }))
     $harness = $harness.Replace('__FNMODE__',  $fnMode)
+    $harness = $harness.Replace('__FNGETMODE__', $fnGetMode)
     $harness = $harness.Replace('__FNBUILD__', $fnBuild)
 
     $hScript = Join-Path $env:TEMP ('gm_sem_toggle_case_' + [guid]::NewGuid().ToString('N') + '.ps1')

@@ -1,4 +1,9 @@
 Import-Module Pester -ErrorAction Stop
+# Pester 6 runs discovery and execution in separate scopes, so file-scope
+# helpers are invisible inside It blocks. Keep Get-LauncherCode (and the
+# $launcher path it closes over) inside BeforeAll so both engines see them.
+# Verified 2026-12-10: under Invoke-Pester (6) this file failed 15/15 with
+# CommandNotFoundException; run directly it passed 15/15.
 
 # Regression guard for the 4x2 watcher grid in ###1.
 # Prevents the recurring "unequal quarters" bug by locking the wt-arg structure.
@@ -14,14 +19,14 @@ Import-Module Pester -ErrorAction Stop
 # Counts below derive from the grid builder (mcpw-i15 precedent): the pane-step
 # count follows Build-GridStep lines carrying a pane (-File), anchors carry none.
 
-$launcher = Join-Path (Resolve-Path (Join-Path $PSScriptRoot '..')).Path '###1.watchers_for_memtrace_grepai_graphenium_graphify-rs_repowise.ps1'
-
-function Get-LauncherCode {
-    (Get-Content -LiteralPath $launcher) |
-        Where-Object { $_.TrimStart().StartsWith('#') -eq $false }
-}
-
 Describe '###1 4x2 pane grid enforces EQUAL cells' {
+    BeforeAll {
+        $script:launcher = Join-Path (Resolve-Path (Join-Path $PSScriptRoot '..')).Path '###1.watchers_for_memtrace_grepai_graphenium_graphify-rs_repowise.ps1'
+        function Get-LauncherCode {
+            (Get-Content -LiteralPath $script:launcher) |
+                Where-Object { $_.TrimStart().StartsWith('#') -eq $false }
+        }
+    }
 
     It 'routes through a dedicated NAMED window, never -w 0 (which collapses two cells into one)' {
         $code = Get-LauncherCode | Out-String
@@ -165,6 +170,13 @@ Describe '###1 4x2 pane grid enforces EQUAL cells' {
 }
 
 Describe '###1 4x2 grid survives a COLD START (WT not already running)' {
+    BeforeAll {
+        $script:launcher = Join-Path (Resolve-Path (Join-Path $PSScriptRoot '..')).Path '###1.watchers_for_memtrace_grepai_graphenium_graphify-rs_repowise.ps1'
+        function Get-LauncherCode {
+            (Get-Content -LiteralPath $script:launcher) |
+                Where-Object { $_.TrimStart().StartsWith('#') -eq $false }
+        }
+    }
 
     It 'builds each grid step through a named GridStep helper that does bounded polling (not a blind fixed sleep)' {
         $code = Get-LauncherCode | Out-String

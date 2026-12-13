@@ -1,1 +1,4 @@
-do a code review with the /code-review-and-quality skill and fix all issues.
+1. do a code review and fix all issues.
+
+
+2. check if this program can run in multiple repositories at the same time and add that function if it is missing.

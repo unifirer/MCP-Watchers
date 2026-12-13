@@ -109,3 +109,7 @@ hooks/
 .memdb.history/
 backups/
 /.config/
+
+# jj: WSL plan9 symlinks under .gemini/ (and .claude/ junctions) cannot be snapshotted by Windows jj; dir is untracked/generated (same fix as VAD)
+.gemini/
+.claude/skills/

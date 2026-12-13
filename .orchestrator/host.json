@@ -1,0 +1,11 @@
+{
+  "host_class": "windows-x86_64",
+  "os": "win32",
+  "os_version": "10.0",
+  "cpu_cores": 16,
+  "ram_total_gb": 32,
+  "hostname_hash": "e02c384e57c5bb06bc2805c6e80198e254317703aaaac2d7281132ae869760f9",
+  "is_ssh": false,
+  "platform": "cursor",
+  "first_seen": "2026-12-13T09:12:29.741Z"
+}

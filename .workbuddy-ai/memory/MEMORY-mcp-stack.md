@@ -191,3 +191,62 @@ Operator's test ("if they were the same, the CLI would have the Toolport MCP ent
 - **Graphiti `add_memory` is async** — "queued for processing" is the only receipt; episodes for a `group_id` process sequentially in the background. Don't expect the fact to be searchable immediately.
 - **heimdall `kb_insert` is synchronous and verifiable**: it returns the written path under `C:\Users\yuni\heimdall-notes\facts\<date>-<slug>.md` and `kb_search` finds it right away (verified cov100%, rank 1). It stamps its **own** date, which can differ from today's.
 - **When a server shows "Enabled but exposing 0 tools" in `toolport_status`, writes to it are impossible** — that is the wedged-gateway `no route` condition, not a server fault. mnemosyne was in that state 2026-09-22. Remediation = gateway restart (Toolport UI / restart WorkBuddy); never kill the gateway process directly.
+
+## Start-ThreadJob caps a session at 5 concurrent jobs (mcpw-a5q.2, 2026-09-23)
+
+Measured on PowerShell 7.6.6: Start-ThreadJob throttles to FIVE concurrent jobs
+per session and does not revisit the queue while a long-running job holds a
+slot. 8 long-running jobs started from 8 separate calls -> jobs 1-5 Running,
+6-8 NotStarted indefinitely (temp/threadjob-throttle-probe.ps1).
+
+Implication for the ###1.watchers launcher: it starts four long-running
+ThreadJobs before the backend supervisor block (grepai supervisor, litellm
+supervisor, gm-semantic loop, memtrace heal). That leaves one free slot, so of
+the six backend supervisors only the first-registered one ever ran. Symptom:
+the later supervisors log files simply never appear - a registration that looks
+correct in source but never executes.
+
+Fix in place: $PSDefaultParameterValues[''Start-ThreadJob:ThrottleLimit''] = 32
+set before the first Start-ThreadJob call (verified: 8/8 probe jobs start).
+
+Diagnostic rule: when a job log file never appears, check the job State
+(NotStarted = queued behind the throttle) before concluding the registration
+line is wrong or the process was not restarted.
+
+Related trap: Write-BackendSupLog uses Out-File -Append, which throws if the
+log parent directory does not exist. A supervisor whose log dir has never been
+created dies silently before its first line (why neo4j never logged - mcpw-hzh).
+
+## codegraph watcher: death signature, blank pane, and the sweep that kills it
+(2026-09-24, report `reports/2026-09-24-codegraph-pane-parked.md`)
+
+- **The pane is blank even when codegraph is healthy.** Launcher `:5746` passes
+  `-ErrPath ""`, but codegraph writes ALL output (banner, `Updated:`/`Removed:`, warnings)
+  to **stderr** - `src/infrastructure/logger.ts` (`info`/`warn`/`error` -> `process.stderr`).
+  `codegraph.log` (stdout) is 0 bytes in every run, both workspaces. So the only thing the
+  codegraph pane can ever display is the parked marker. 1-line fix, no test pins it
+  (`tests/launcher_watcher_panes.tests.ps1:97` pins grepai's `-ErrPath ""` only).
+- **No heal.** grepai is the only watcher with a health check; the pane's codegraph branch
+  (`watcher_pane_scripts.ps1:971-985`) parks and never relaunches. `Start-BackendSupervisor`
+  covers port-bound backends only. One silent death = stale graph for the whole session.
+- **Kill path that matches our own watcher:** `Modules/watcher_patterns.ps1:42`
+  `@{ Name='node.exe'; Pattern='codegraph\dist\cli.js watch' }`, consumed by
+  `Stop-PriorLauncherInstances` (`###1...:360-394`) on every launcher start, gated by
+  workspace attribution (the codegraph cmdline carries the workspace root, so it attributes).
+  WMI `Terminate` passes `Reason=0` -> the victim exits **0**, prints nothing, and never
+  releases `.codegraph/graph.db.lock`. Reproduced 2026-09-24: a standalone watcher started
+  11:25:32 died 11:26:59 (exit 0) exactly when a peer session relaunched the launcher
+  (new lock 11:27:02.97).
+- **Death signature to recognise:** pane parked + `OpenProcess` still answers for the
+  recorded PID but the PID is **absent from the toolhelp snapshot and has 0 threads** =
+  zombie (terminated, PID held by the launcher's `Process` object / `teardown-state.json`
+  `RootPids`). `graph.db.lock` still naming that PID = abnormal termination, not the CLI's
+  Ctrl+C path (`closeDb` -> `releaseAdvisoryLock` would have unlinked it).
+- **Verifying liveness here is awkward:** the PowerShell tool returns EMPTY stdout in this
+  session, `wmic` is gone, and `reg.exe`/`wsl.exe` are blocked. Working recipe: Python
+  `ctypes` `CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS|TH32CS_SNAPTHREAD)` for PID/threads,
+  `OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION=0x1000)` + `QueryFullProcessImageNameW`
+  (declare `argtypes` or it silently fails), `GetProcessTimes` for start time (FILETIME is
+  **UTC** - add 12 h for NZT). Scratch scripts: `_cg_probe_pslist.py`, `_cg_trace_exit.py`.
+- **Node `--trace-exit`** is the tool for "exited 0 with no output": it prints a stack when
+  `process.exit()` is called; no trace = the loop drained or the process was killed.

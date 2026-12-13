@@ -79,7 +79,4 @@ dolt:
   shared-server: false
 export.auto: false
 backup.enabled: false
-dolt.mode: server
 types.custom: molecule,convoy,message,event,gate,merge-request,agent,role,rig,session,spec,convergence,step,startup-health-episode,op,stalled-bead-episode
-gc.endpoint_origin: inherited_city
-gc.endpoint_status: verified

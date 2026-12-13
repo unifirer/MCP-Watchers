@@ -1,0 +1,9 @@
+{
+  "session_id": "5112b59f-9387-4fa3-afcf-a9acd32b0eb6",
+  "semantic_session_id": "main-2026-12-13-session-2",
+  "pid": 49500,
+  "source": "generated-uuid",
+  "timestamp": "2026-12-13T19:14:59.828Z",
+  "conflict_with_session_id": "9143f98c-ff1a-4c58-8b17-dac9d71c55da",
+  "conflict_detected_at": "2026-12-13T19:14:59.840Z"
+}

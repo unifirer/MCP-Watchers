@@ -42,11 +42,11 @@ Describe 'final split window (repowise BR) shows correct info, not grepai' {
         $code | Should Match 'New-WatcherPaneScript -Label "repowise".*-LogPath \$repowiseLog'
         $code | Should Match 'New-WatcherPaneScript -Label "graphenium".*-LogPath \$gmLog'
         $code | Should Match 'New-WatcherPaneScript -Label "graphify-rs".*-LogPath \$graphifyLog'
-        # mcpw-0sp: codegraph owns the 5th cell. mcpw-qxj.8: heimdall owns the
+        # mcpw-0sp: codegraph owns the 5th cell. mcpw-qxj.8: blocker2 owns the (heimdall removed: no native watch verb)
         # 6th, which used to be the reserved-empty placeholder. mcpw-cnc.4: atlas
         # 7th + blocker 8th grow the grid to 4x2.
         $code | Should Match 'New-WatcherPaneScript -Label "codegraph".*-LogPath \$codegraphLog'
-        $code | Should Match 'New-WatcherPaneScript -Label "heimdall".*-LogPath \$heimdallLog'
+        $code | Should Match 'New-WatcherPaneScript -Label "blocker2".*-LogPath \$blocker2Log'
         $code | Should Match 'New-WatcherPaneScript -Label "atlas".*-LogPath \$atlasLog'
         $code | Should Match 'New-WatcherPaneScript -Label "blocker".*-LogPath \$blockerLog'
     }

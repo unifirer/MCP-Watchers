@@ -131,10 +131,15 @@ def test_launcher_launches_every_watcher_except_destructive_gm_watch():
     assert 'New-WatcherPaneScript -Label "codegraph"' in src, (
         "codegraph must take a WT pane (3x2 grid)."
     )
-    # mcpw-qxj.8: the 6th cell, formerly reserved-empty, now belongs to
-    # heimdall so the grid stays a true rectangle with a real watcher in it.
-    assert 'New-WatcherPaneScript -Label "heimdall"' in src, (
-        "heimdall must take the 6th cell of the 3x2 grid."
+    # Heimdall tracking removed: the Heimdall MCP has no native `watch`
+    # verb (heimdall watch -> unknown command), so it gets no watcher
+    # pane. blocker2 holds its former cell so the 4x2 grid stays a
+    # true rectangle (five watchers + atlas + two holder cells).
+    assert 'New-WatcherPaneScript -Label "heimdall"' not in src, (
+        "heimdall must not take a pane cell (no native watch verb)."
+    )
+    assert 'New-WatcherPaneScript -Label "blocker2"' in src, (
+        "blocker2 must take heimdall's former 6th cell as a grid holder."
     )
 
 

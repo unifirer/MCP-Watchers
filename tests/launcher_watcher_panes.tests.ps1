@@ -5,8 +5,8 @@ Import-Module Pester -RequiredVersion 3.4.0 -Force -ErrorAction Stop
 # Proves the 4x2 pane grid created by
 # "###1.watchers_for_memtrace_grepai_graphenium_graphify-rs_repowise.ps1" shows
 # info for all five pane-backed watchers (grepai, graphenium, graphify-rs,
-# repowise, codegraph) plus heimdall, atlas, and the blocker holder cell.
-# mcpw-0sp (3x2) then mcpw-qxj.8 (heimdall 6th) then mcpw-cnc.4 (4x2).
+# repowise, codegraph) plus atlas, blocker and blocker2 holder cells (heimdall removed: no native watch verb).
+# mcpw-0sp (3x2) then mcpw-qxj.8 (heimdall 6th, now blocker2) then mcpw-cnc.4 (4x2).
 # memtrace is intentionally pane-less and is NOT covered.
 $launcher = Join-Path (Resolve-Path (Join-Path $PSScriptRoot '..')).Path '###1.watchers_for_memtrace_grepai_graphenium_graphify-rs_repowise.ps1'
 $paneModule = Join-Path (Resolve-Path (Join-Path $PSScriptRoot '..')).Path 'Modules\watcher_pane_scripts.ps1'
@@ -51,7 +51,7 @@ Describe 'pane tailer generation' {
         New-Item -ItemType Directory -Path $wtPaneDir -Force | Out-Null
         try {
             . $tmp
-            $labels = @('grepai', 'graphenium', 'graphify-rs', 'repowise', 'codegraph', 'heimdall', 'atlas', 'blocker')
+            $labels = @('grepai', 'graphenium', 'graphify-rs', 'repowise', 'codegraph', 'blocker2', 'atlas', 'blocker')
             foreach ($lbl in $labels) {
                 $log = Join-Path $env:TEMP ("log_$lbl.txt")
                 $err = "$log.err"
@@ -77,14 +77,14 @@ Describe 'pane tailer generation' {
 }
 
 Describe 'pane grid wiring' {
-    It 'generates exactly one tailer per pane (grepai/graphenium/graphify-rs/repowise/codegraph/heimdall/atlas/blocker)' {
+    It 'generates exactly one tailer per pane (grepai/graphenium/graphify-rs/repowise/codegraph/blocker2/atlas/blocker)' {
         $c = Get-Content -LiteralPath $launcher -Raw
         $c | Should Match 'New-WatcherPaneScript -Label "grepai"'
         $c | Should Match 'New-WatcherPaneScript -Label "graphenium"'
         $c | Should Match 'New-WatcherPaneScript -Label "graphify-rs"'
         $c | Should Match 'New-WatcherPaneScript -Label "repowise"'
         $c | Should Match 'New-WatcherPaneScript -Label "codegraph"'
-        $c | Should Match 'New-WatcherPaneScript -Label "heimdall"'
+        $c | Should Match 'New-WatcherPaneScript -Label "blocker2"'
         $c | Should Match 'New-WatcherPaneScript -Label "atlas"'
         $c | Should Match 'New-WatcherPaneScript -Label "blocker"'
     }
@@ -108,7 +108,7 @@ Describe 'pane grid wiring' {
         $c | Should Match '\$tailGraphifyRs'
         $c | Should Match '\$tailRepowise'
         $c | Should Match '\$tailCodegraph'
-        $c | Should Match '\$tailHeimdall'
+        $c | Should Match '\$tailBlocker2'
         $c | Should Match '\$tailAtlas'
         $c | Should Match '\$tailBlocker'
         # one --title per pane, quoted token form used by the wt args
@@ -117,7 +117,7 @@ Describe 'pane grid wiring' {
         $c | Should Match "'graphify-rs'"
         $c | Should Match "'repowise'"
         $c | Should Match "'codegraph'"
-        $c | Should Match "'heimdall'"
+        $c | Should Match "'blocker2'"
         $c | Should Match "'atlas'"
         $c | Should Match "'blocker'"
         (($c | Select-String -Pattern "--title" -AllMatches).Matches.Count) | Should BeGreaterThan 7
@@ -202,7 +202,7 @@ Describe 'reserved and optional panes stay open (mcpw-0sp)' {
     # the surviving panes re-flow into a ragged layout. Before mcpw-0sp the
     # template's liveness chain fell through to "else { $alive = $false }" for
     # any label it did not recognise, so those panes exited on their first tick.
-    It 'the heimdall/atlas/blocker cells and a PID-less codegraph pane never self-close' {
+    It 'the blocker2/atlas/blocker cells and a PID-less codegraph pane never self-close' {
         $src = Extract-FunctionAst -Path $paneModule -Name 'New-WatcherPaneScript'
         $tmp = Join-Path $env:TEMP ('fn_' + [guid]::NewGuid().ToString('N') + '.ps1')
         Set-Content -LiteralPath $tmp -Value $src -Encoding utf8
@@ -210,12 +210,12 @@ Describe 'reserved and optional panes stay open (mcpw-0sp)' {
         New-Item -ItemType Directory -Path $wtPaneDir -Force | Out-Null
         . $tmp
         try {
-            foreach ($lbl in @('heimdall', 'codegraph', 'atlas', 'blocker')) {
+            foreach ($lbl in @('blocker2', 'codegraph', 'atlas', 'blocker')) {
                 $log = Join-Path $env:TEMP ("log_$lbl.txt")
                 Set-Content -LiteralPath $log -Value 'seed line' -Encoding utf8
                 # NO -WatchPid: exactly how the launcher builds these two panes
-                # (heimdall always; codegraph when the watcher never started).
-                # mcpw-qxj.8: heimdall MUST be a recognised label -- an unknown
+                # (blocker2/atlas/blocker always; codegraph when the watcher never started).
+                # mcpw-qxj.8: blocker2 MUST be a recognised label -- an unknown
                 # label closes on its first tick and the whole 3x2 grid re-flows.
                 $tailer = New-WatcherPaneScript -Label $lbl -LogPath $log -ErrPath '' -RepoRoot ''
                 $cap = Join-Path $env:TEMP ("cap_$lbl.txt")

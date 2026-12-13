@@ -76,26 +76,19 @@ Describe 'watcher_patterns shared sweep list' {
         Test-WatcherSweepMatch -CommandLine $backend -Pattern 'codegraph watch' | Should Be $false
     }
 
-    It 'contains a dedicated entry for the heimdall reconciler sweep' {
+        It 'contains no sweep entry for heimdall or graftd (heimdall tracking removed: no native watch verb)' {
         . $patternsModule
-        # mcpw-qxj.4: the reconciler runs as node.exe <...>\bin\heimdall.js
-        # daemon. The verb is part of the token on purpose - Toolport's heimdall
-        # MCP server is the SAME heimdall.js, ending in `mcp`.
+        # Heimdall MCP has no native `watch` verb (`heimdall watch` ->
+        # unknown command), so this launcher no longer starts, tracks or
+        # sweeps its daemon reconciler or graftd backend. Nor may any
+        # heimdall token be swept: Toolport runs the same heimdall.js
+        # ending in `mcp` as the live MCP backend for every session.
         $hd = @($script:WatcherSweepPatterns | Where-Object {
-            $_.Name -eq 'node.exe' -and $_.Pattern -eq 'heimdall.js daemon' })
-        $hd.Count | Should Be 1
-        # ...and the bare file name must NOT be a node.exe sweep entry.
-        $broad = @($script:WatcherSweepPatterns | Where-Object {
-            $_.Name -eq 'node.exe' -and $_.Pattern -eq 'heimdall.js' })
-        $broad.Count | Should Be 0
-    }
-
-    It 'sweeps the heimdall reconciler but never the heimdall MCP backend' {
-        . $patternsModule
-        $daemon = 'C:\nvm4w\nodejs\node.exe J:\Programs\npm-global\node_modules\@arihantdeva\heimdall\bin\heimdall.js daemon'
-        Test-WatcherSweepMatch -CommandLine $daemon -Pattern 'heimdall.js daemon' | Should Be $true
-        $mcp = 'C:\nvm4w\nodejs\node.exe J:\Programs\npm-global\node_modules\@arihantdeva\heimdall\bin\heimdall.js mcp'
-        Test-WatcherSweepMatch -CommandLine $mcp -Pattern 'heimdall.js daemon' | Should Be $false
+            $_.Pattern -match 'heimdall' })
+        $hd.Count | Should Be 0
+        $gd = @($script:WatcherSweepPatterns | Where-Object {
+            $_.Name -eq 'graftd.exe' })
+        $gd.Count | Should Be 0
     }
 
     It 'names neither program called graft, so neither can be swept (mcpw-qxj.6)' {

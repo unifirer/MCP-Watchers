@@ -91,9 +91,9 @@ SWEEP_MATCH_VECTORS = [
     ("node.exe codegraph\\dist\\cli.js watch C:\\x", "codegraph\\dist\\cli.js watch", True),
     ("anything", "", True),
     ("", "", False),
-    # heimdall reconciler vs the heimdall MCP backend
-    ("node.exe C:\\x\\heimdall.js daemon", "heimdall.js daemon", True),
-    ("node.exe C:\\x\\heimdall.js mcp", "heimdall.js daemon", False),
+    # (heimdall matcher vectors removed with its sweep entry: the Heimdall
+    # MCP has no native watch verb. The matcher is pattern-agnostic and
+    # remains covered by the vectors above.)
     # PowerShell -match is case-insensitive; this vector is what proves the port
     # reproduces that rather than doing a case-sensitive compare.
     (

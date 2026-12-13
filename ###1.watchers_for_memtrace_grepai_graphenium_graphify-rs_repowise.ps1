@@ -4022,72 +4022,17 @@ if (-not $cgLaunch) {
 } else {
     Write-Host "codegraph watch skipped (see warning above). Queries still work from the last build."
 }
-# -- graft backend daemon: graftd.exe (mcpw-qxj.3) --
-# heimdall's reconciler projects into the Graft backend, whose daemon binary is
-# graftd.exe. Until it is listening, reconciliation has nowhere to land. graftd
-# has NO keeper of its own -- the old ~/.graft/start-graftd.bat had no supervisor
-# and an unreliable shell redirect -- so THIS launcher is its ONE supervised
-# starter. Never add a second launcher for it (ONE-STARTER rule, learned from the
-# memtrace two-owner flap).
-# On Windows graftd MUST run with --foreground: its default daemonize mode loads
-# the model and then exits silently with no socket. It also needs NATIVE Windows
-# paths (mcpw-qxj.1), which is why the config path below is not POSIX.
-# DISAMBIGUATION (mcpw-qxj.6): this Graft is NOT the repo's graft/ directory nor
-# the npm `graft` CLI (v0.18.0, per-repo context graph: build/ask/mcp) -- same
-# word, unrelated program.
-$graftdLog = Join-Path $logsDir 'graftd.log'
-$script:graftdProc = $null
-$graftdExe = Join-Path $env:USERPROFILE '.local\bin\graftd.exe'
-$graftdCfg = Join-Path $env:USERPROFILE '.graft\config.yaml'
-if (-not (Test-Path -LiteralPath $graftdExe)) {
-    Write-Host "graftd.exe not found at $graftdExe. The Graft backend stays down; heimdall reconciliation is degraded."
-} else {
-    try {
-        $script:graftdProc = Start-WatcherDetached 'graftd' 'graftd' @('--config', $graftdCfg, '--foreground') $graftdLog -ExePath $graftdExe -WorkingDirectory (Split-Path $graftdExe -Parent) -SkipStaleKill
-    } catch { Write-Warning ("graftd did not start: " + $_.Exception.Message) }
-    if (-not $script:graftdProc) { Write-Warning "graftd did not start. heimdall's Graft backend is down; reconciliation is degraded." }
-}
+# -- Heimdall tracking REMOVED (2026-12-14) --
+# The Heimdall MCP exposes NO native `watch` verb (`heimdall watch` ->
+# "unknown command: watch"; bin/lib/cli-main.mjs dispatch has only
+# daemon/mcp/reconcile/...), unlike grepai/gm/graphify-rs/codegraph above.
+# This launcher therefore no longer starts or tracks the `heimdall daemon`
+# reconciler, nor graftd.exe (its Graft backend daemon, formerly started
+# here under mcpw-qxj.3). Heimdall remains available as a Toolport MCP
+# server (heimdall.js mcp); nothing in this program launches or sweeps it
+# any more. Its former grid cell is now the blocker2 holder pane below.
 
-# -- heimdall: knowledge-base reconciler (headless process, OWN pane in the 3x2 grid) --
-# mcpw-qxj.4: heimdall is the 6th managed watcher and takes over the reserved cell.
-# `heimdall daemon` is the SINGLE WRITER to the KB and holds an O_EXCL lock for
-# its lifetime, so this launcher is its ONE starter: do not also run it
-# manually, and never let the sweep adopt a foreign reconciler.
-# PREREQUISITE (mcpw-qxj.3): the Graft backend above must already be listening.
-$heimdallLog = Join-Path $logsDir 'heimdall.log'
-$script:heimdallProc = $null
-$heimdallJs = $null
-$hdCmd = Get-Command 'heimdall' -ErrorAction SilentlyContinue
-if ($hdCmd -and $hdCmd.Source) {
-    # npm's shim is a script, not an .exe, so resolve the entry JS and launch it
-    # under node.exe directly -- that gives an attributable, sweepable process
-    # whose command line carries 'heimdall.js daemon' (see watcher_patterns.ps1).
-    # The shim's location differs by platform: npm on Windows drops it straight
-    # into the global prefix (<prefix>\heimdall.ps1, so the JS is
-    # <prefix>\node_modules\...), whereas the classic Unix layout keeps it in
-    # <prefix>/bin. Walk BOTH the shim's own dir and its parent and take the
-    # first that resolves. The previous two-parents-up-only walk overshot to
-    # J:\Programs on this box (the real prefix is J:\Programs\npm-global) and so
-    # silently skipped the daemon on every launch (mcpw-qxj.3).
-    $hdRel = 'node_modules\@arihantdeva\heimdall\bin\heimdall.js'
-    $hdDirs = @(
-        (Split-Path $hdCmd.Source -Parent),
-        (Split-Path (Split-Path $hdCmd.Source -Parent) -Parent)
-    ) | Where-Object { $_ } | Select-Object -Unique
-    foreach ($hdDir in $hdDirs) {
-        $hdCand = Join-Path $hdDir $hdRel
-        if (Test-Path -LiteralPath $hdCand) { $heimdallJs = $hdCand; break }
-    }
-}
-if (-not $heimdallJs) {
-    Write-Host "heimdall not resolvable (no 'heimdall' on PATH or bin/heimdall.js missing). KB reconciliation skipped; the pane cell is held."
-} else {
-    try {
-        $script:heimdallProc = Start-WatcherDetached 'node' 'heimdall' @($heimdallJs, 'daemon') $heimdallLog -WorkingDirectory $watchersWorkspaceRoot -SkipStaleKill
-    } catch { Write-Warning ("heimdall daemon did not start: " + $_.Exception.Message) }
-    if (-not $script:heimdallProc) { Write-Warning "heimdall daemon did not start. KB reconciliation is off; the pane cell is held." }
-}
-# -- repowise embeddings: `repowise watch` is index-only (no vectors) --
+ `repowise watch` is index-only (no vectors) --
 # Chain a low-frequency `repowise reindex --embedder ollama` loop so the
 # LanceDB vector store stays fresh with zero manual runs. Ollama is local
 # and keyless. Tune with $env:REPOWISE_REINDEX_MINUTES (default 10).
@@ -4178,8 +4123,9 @@ if ($repowiseExe -and (Test-Path -LiteralPath $repowiseExe)) {
 # gateway/proxy already started) so we never launch a second conflicting
 # instance on the same store.
 # (mcpw-0sp: this comment used to read "No 5th pane - the 2x2 grid is left
-# intact". memtrace is still pane-less; the grid is now 3x2 with codegraph and
-# heimdall (mcpw-qxj.8 took over the cell that used to be reserved-empty).
+# intact". memtrace is still pane-less; the grid is 4x2 with codegraph and
+# blocker2 (heimdall tracking removed 2026-12-14: no native watch verb;
+# mcpw-qxj.8 had given it the reserved-empty cell).
 # Launcher-owned startup logs stay under
 # <repo>\.memdb\ - see the retained-nested-store note below.)
 # The index logic was ported here from the now-deleted
@@ -5871,7 +5817,7 @@ $tailGraphenium  = New-WatcherPaneScript -Label "graphenium"  -LogPath $gmLog   
 $tailGraphifyRs  = New-WatcherPaneScript -Label "graphify-rs" -LogPath $graphifyLog        -ErrPath "$graphifyLog.err" -RepoRoot $watchersWorkspaceRoot -HeartbeatPath (Join-Path $hbDir "graphify-rs.hb") -WatchPid $graphifyWatchPid
 $tailRepowise    = New-WatcherPaneScript -Label "repowise"    -LogPath $repowiseLog        -ErrPath "$repowiseLog.err" -RepoRoot $watchersWorkspaceRoot -HeartbeatPath (Join-Path $hbDir "repowise.hb")   -WatchPid $repowiseWatchPid
 # mcpw-0sp: codegraph gets its own pane (it is a managed watcher since
-# 2026-09-19 - see the launch site above), heimdall fills the sixth cell
+# 2026-09-19 - see the launch site above), blocker2 fills the sixth cell (heimdall removed: no native watch verb)
 # (mcpw-qxj.8), and mcpw-cnc.4 grows the grid to a true 4x2 rectangle
 # (atlas 7th + blocker 8th).
 # WatchPid is the launched `codegraph watch` PID when it started, and '' when it
@@ -5880,20 +5826,15 @@ $tailRepowise    = New-WatcherPaneScript -Label "repowise"    -LogPath $repowise
 # never closes and the grid never re-flows (Modules/watcher_pane_scripts.ps1).
 $codegraphWatchPid = if ($script:codegraphProc) { $script:codegraphProc.Id } else { '' }
 $tailCodegraph   = New-WatcherPaneScript -Label "codegraph"   -LogPath $codegraphLog       -ErrPath ""                  -RepoRoot $watchersWorkspaceRoot -HeartbeatPath (Join-Path $hbDir "codegraph.hb")  -WatchPid $codegraphWatchPid
-# The reserved cell must run a BLOCKING tailer: a pane whose command exits is
-# closed by Windows Terminal (closeOnExit) and the other seven panes re-flow.
-# It tails a one-line placeholder log, so the cell opens showing why it is
-# blank. The path still contains 'panes\tail_', so the pre-grid reset and the
-# Stop-AllWatchers sweep adopt it like every other pane.
-# mcpw-qxj.8: the 6th cell used to be a reserved "empty" placeholder running a
-# BLOCKING tailer over a one-line log, because a pane whose command exits is
-# closed by Windows Terminal (closeOnExit) and the other panes re-flow.
-# heimdall now owns that cell, and its tailer is blocking too, so the slot is
-# still held -- and it is held even when the reconciler never started, because
-# the pane template treats heimdall like codegraph: hold the slot, never
-# self-close (Modules/watcher_pane_scripts.ps1).
-$heimdallWatchPid = if ($script:heimdallProc) { $script:heimdallProc.Id } else { '' }
-$tailHeimdall   = New-WatcherPaneScript -Label "heimdall"   -LogPath $heimdallLog       -ErrPath ""                  -RepoRoot $watchersWorkspaceRoot -HeartbeatPath (Join-Path $hbDir "heimdall.hb")  -WatchPid $heimdallWatchPid
+# Heimdall tracking removed (2026-12-14): no native `watch` verb (see the
+# removal note at the launch site), so no pane tails a heimdall log any
+# more. blocker2 is a second grid-holder cell (like blocker below): a
+# BLOCKING tailer over a one-line log, so the 4x2 rectangle keeps its
+# eighth cell and WT never re-flows or closes the window. Path keeps 'panes\tail_',
+# so the pre-grid reset and the Stop-AllWatchers sweep adopt it like the rest.
+$blocker2Log = Join-Path $logsDir 'blocker2.log'
+if (-not (Test-Path -LiteralPath $blocker2Log)) { try { Set-Content -LiteralPath $blocker2Log -Value 'grid holder - this cell stays open so the window never closes.' -Encoding UTF8 } catch {} }
+$tailBlocker2 = New-WatcherPaneScript -Label "blocker2" -LogPath $blocker2Log -ErrPath "" -RepoRoot $watchersWorkspaceRoot -HeartbeatPath (Join-Path $hbDir "blocker2.hb") -WatchPid ''
 # mcpw-cnc.4 (4x2): atlas is the 7th pane. Atlas itself is owned by Toolport
 # (stdio node .../atlas-mcp-server/dist/index.js), so there is no atlas proc to
 # track here -- the pane tails a workspace-keyed log and gates INSIDE the pane
@@ -5916,7 +5857,7 @@ $script:hbPaths = @(
     (Join-Path $hbDir "graphify-rs.hb"),
     (Join-Path $hbDir "repowise.hb"),
     (Join-Path $hbDir "codegraph.hb"),
-    (Join-Path $hbDir "heimdall.hb"),
+    (Join-Path $hbDir "blocker2.hb"),
     (Join-Path $hbDir "atlas.hb"),
     (Join-Path $hbDir "blocker.hb")
 )
@@ -5924,19 +5865,20 @@ $script:hbPaths = @(
 Write-Host ""
 Write-Host "All watchers running. Opening a Windows Terminal window with 8 panes (4x2):"
 Write-Host "  Row 1: grepai | graphenium | graphify-rs | atlas"
-Write-Host "  Row 2: repowise | codegraph | heimdall | blocker"
+Write-Host "  Row 2: repowise | codegraph | blocker2 | blocker"
 Write-Host "  grepai      : tracked background, stop: 'grepai watch --stop'"
 Write-Host "  graphenium  : detached, kill gm.exe"
 Write-Host "  graphify-rs : detached, kill graphify-rs.exe"
 Write-Host "  repowise    : detached, kill repowise.exe"
 Write-Host "  codegraph   : detached, kill the node.exe running 'codegraph watch'"
-Write-Host "  heimdall    : detached reconciler, kill the node.exe running 'heimdall.js daemon'"
+Write-Host "  blocker2    : grid holder, stays open so the window never closes"
 Write-Host "  atlas       : Neo4j-gated (7474 + 7687), tails atlas.log"
 Write-Host "  blocker     : grid holder, stays open so the window never closes"
 Write-Host "Press Ctrl+C here to stop everything."
 
 # GOAL: one Windows Terminal window with 8 independent live-tailing panes in a
-# 4x2 grid (4 columns x 2 rows) - six watchers plus atlas plus a blocker cell.
+# 4x2 grid (4 columns x 2 rows) - five watchers plus atlas plus two blocker cells (blocker + blocker2;
+# heimdall removed: no native watch verb).
 # The exact cell each watcher lands in is incidental, not a requirement; what
 # matters is that all 8 tailers end up as separate panes in ONE window rather
 # than eight separate windows or a broken, ragged layout.
@@ -5975,10 +5917,10 @@ Write-Host "Press Ctrl+C here to stop everything."
 #   split-pane -V -s 0.5 atlas          -> row 1 = quarters;           focus = atlas
 #   move-focus down                     -> row 2 (full-width repowise)
 #   split-pane -V -s 0.75 codegraph     -> row 2 = 1/4 | 3/4;          focus = codegraph
-#   split-pane -V -s 0.6667 heimdall    -> row 2 = 1/4 | 1/4 | 1/2;    focus = heimdall
+#   split-pane -V -s 0.6667 blocker2    -> row 2 = 1/4 | 1/4 | 1/2;    focus = blocker2
 #   split-pane -V -s 0.5 blocker        -> row 2 = quarters
 # Cell map: row 1 = grepai | graphenium | graphify-rs | atlas
-#           row 2 = repowise | codegraph | heimdall | blocker
+#           row 2 = repowise | codegraph | blocker2 | blocker
 # WHY 0.75 THEN 0.6667 THEN 0.5: equal quarters via sequential splits on the
 # newest pane: 0.75 leaves 1/4 + 3/4, 0.6667 of that 3/4 leaves 1/4 + 1/2,
 # 0.5 halves the 1/2 into two 1/4 cells. Keeps the 0.6667/0.5 thirds arithmetic
@@ -6078,7 +6020,7 @@ if (Get-Command "wt" -ErrorAction SilentlyContinue) {
             $classCond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ClassNameProperty, 'CASCADIA_HOSTING_WINDOW_CLASS')
             $wins = $root.FindAll([System.Windows.Automation.TreeScope]::Children, $classCond)
             $termCond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ClassNameProperty, 'TermControl')
-            $want = @('grepai', 'graphenium', 'graphify-rs', 'repowise', 'codegraph', 'heimdall', 'atlas', 'blocker')
+            $want = @('grepai', 'graphenium', 'graphify-rs', 'repowise', 'codegraph', 'blocker2', 'atlas', 'blocker')
             $win = $null; $panes = $null
             foreach ($w in $wins) {
                 $tp = $w.FindAll([System.Windows.Automation.TreeScope]::Descendants, $termCond)
@@ -6269,8 +6211,8 @@ if (Get-Command "wt" -ErrorAction SilentlyContinue) {
         Build-GridStep @('-w', $wtWindowName, 'move-focus', 'down') 5
         # row 2 col 2: same 1/4 + 3/4 shape as row 1.
         Build-GridStep @('-w', $wtWindowName, 'split-pane', '-V', '-s', '0.75', '-d', $watchersWorkspaceRoot, '--title', 'codegraph', 'powershell', '-NoProfile', '-File', $tailCodegraph) 6
-        # row 2 col 3: heimdall leaves 1/4 + 1/2. Row 2 is now repowise | codegraph | heimdall | 1/2.
-        Build-GridStep @('-w', $wtWindowName, 'split-pane', '-V', '-s', '0.6667', '-d', $watchersWorkspaceRoot, '--title', 'heimdall', 'powershell', '-NoProfile', '-File', $tailHeimdall) 7
+        # row 2 col 3: blocker2 leaves 1/4 + 1/2. Row 2 is now repowise | codegraph | blocker2 | 1/2.
+        Build-GridStep @('-w', $wtWindowName, 'split-pane', '-V', '-s', '0.6667', '-d', $watchersWorkspaceRoot, '--title', 'blocker2', 'powershell', '-NoProfile', '-File', $tailBlocker2) 7
         # row 2 col 4: blocker holds the 8th cell so WT never closes the window.
         Build-GridStep @('-w', $wtWindowName, 'split-pane', '-V', '-s', '0.5', '-d', $watchersWorkspaceRoot, '--title', 'blocker', 'powershell', '-NoProfile', '-File', $tailBlocker) 8
         $wtOk = $true
@@ -6324,7 +6266,7 @@ if (-not $wtOk) {
         @{ Label = "graphify-rs"; Path = $graphifyLog },
         @{ Label = "repowise";    Path = $repowiseLog },
         @{ Label = "codegraph";   Path = $codegraphLog },
-        @{ Label = "heimdall";    Path = $heimdallLog },
+        @{ Label = "blocker2";    Path = $blocker2Log },
         @{ Label = "graphenium";  Path = "$gmLog.err" },
         @{ Label = "graphify-rs"; Path = "$graphifyLog.err" },
         @{ Label = "repowise";    Path = "$repowiseLog.err" }

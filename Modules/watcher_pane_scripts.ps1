@@ -19,7 +19,7 @@
 # with no Python equivalent benefit, and the grid builder shells wt.exe.
 # Half-porting leaves a hybrid harder to reason about than either pure form.
 # mcpw-cnc.4 (4x2): labels atlas (Neo4j-gated, holds slot) + blocker (8th cell,
-# always holds slot so WT never closes the window) join codegraph/heimdall/empty.
+# always holds slot so WT never closes the window) join codegraph/blocker2/empty.
 function New-WatcherPaneScript {
     param(
         [string]$Label,
@@ -1033,12 +1033,10 @@ while ($true) {
     # means "hold the slot", not "the watcher died". The empty cell has nothing
     # to watch at all. Both stay open for the whole session.
     elseif ('__LABEL__' -eq 'codegraph') { $alive = $true }
-    # mcpw-qxj.8: heimdall takes over the reserved 6th cell. It is a grid CELL,
-    # so it must never self-close -- WT closing it re-flows the others into
-    # a ragged layout. The reconciler is OPTIONAL (it needs graftd up and holds
-    # an O_EXCL lock, so it may legitimately never start), exactly like
-    # codegraph: an absent process means "hold the slot", not "the watcher died".
-    elseif ('__LABEL__' -eq 'heimdall') { $alive = $true }
+    # blocker2 (heimdall's former cell; heimdall tracking removed 2026-12-14:
+    # no native watch verb) is a grid-holder cell like blocker: it must never
+    # self-close, or WT re-flows the remaining panes into a ragged layout.
+    elseif ('__LABEL__' -eq 'blocker2') { $alive = $true }
     elseif ('__LABEL__' -eq 'empty') { $alive = $true }
     # mcpw-cnc.4 (4x2): atlas holds its slot even when Neo4j is down (the gate
     # above parks instead of exiting), and blocker is the 8th cell whose ONLY

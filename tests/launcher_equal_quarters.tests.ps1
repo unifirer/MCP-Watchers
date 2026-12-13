@@ -11,8 +11,8 @@ Import-Module Pester -ErrorAction Stop
 # in the comment block does not trip the "never -w 0" guard.
 #
 # mcpw-0sp: the grid went 2x2 (4 panes) -> 3x2 (6 panes: 5 watchers + 1 reserved
-# empty cell). mcpw-qxj.8 gave the reserved cell to heimdall. mcpw-cnc.4 grows
-# to 4x2 (8 panes: 6 watchers + atlas + blocker). Equal quarters via sequential
+# empty cell). mcpw-qxj.8 gave the reserved cell to heimdall (now blocker2: heimdall removed, no native watch verb). mcpw-cnc.4 grows
+# to 4x2 (8 panes: 5 watchers + atlas + blocker + blocker2). Equal quarters via sequential
 # splits on the newest pane: -s 0.75 (1/4 + 3/4) then -s 0.6667 (1/4 + 1/2)
 # then -s 0.5 (halve the 1/2 into quarters). Keeps the 0.6667/0.5 thirds
 # arithmetic. Every split still carries an explicit -s; none is left to default.
@@ -103,16 +103,16 @@ Describe '###1 4x2 pane grid enforces EQUAL cells' {
         $code | Should -Match 'Start-Sleep -Milliseconds'
     }
 
-    It 'targets exactly 8 panes (6 watchers + atlas + blocker) each with a --title' {
+    It 'targets exactly 8 panes (5 watchers + atlas + blocker + blocker2) each with a --title' {
         $code = Get-LauncherCode | Out-String
         # Pane count derives from the builder (mcpw-i15): one titled pane step
         # per -File tailer. The 4x2 contract is 8 titled steps.
         $paneSteps = @((Get-LauncherCode) | Where-Object { $_ -match 'Build-GridStep @\(' -and $_ -match "'-File'" })
         $paneSteps.Count | Should -Be 8
-        $titles = [regex]::Matches($code, "'--title', '(grepai|graphenium|graphify-rs|repowise|codegraph|heimdall|atlas|blocker)'")
+        $titles = [regex]::Matches($code, "'--title', '(grepai|graphenium|graphify-rs|repowise|codegraph|blocker2|atlas|blocker)'")
         $titles.Count | Should -Be $paneSteps.Count
         # Every one of the eight cells is titled exactly once.
-        foreach ($lbl in @('grepai', 'graphenium', 'graphify-rs', 'repowise', 'codegraph', 'heimdall', 'atlas', 'blocker')) {
+        foreach ($lbl in @('grepai', 'graphenium', 'graphify-rs', 'repowise', 'codegraph', 'blocker2', 'atlas', 'blocker')) {
             [regex]::Matches($code, "'--title', '$lbl'").Count | Should -Be 1
         }
     }
